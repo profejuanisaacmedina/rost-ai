@@ -70,6 +70,9 @@ usuarios.put('/:id', async (c) => {
     const otro = await una<{ id: string }>(tx, 'select id from usuarios where email = $1', [d.email]);
     if (otro && otro.id !== id) throw error(409, 'Ese correo ya está en uso.');
     await tx.query("select set_config('app.bypass', 'off', true)");
+    if (d.empleado_id && await una(tx, 'select 1 from usuarios where empleado_id = $1 and id <> $2', [d.empleado_id, id])) {
+      throw error(409, 'Ese empleado ya tiene otra cuenta. Desvincúlala o desactívala primero.');
+    }
     const r = await tx.query('update usuarios set email = $2, nombre = $3, rol = $4, empleado_id = $5, activo = $6 where id = $1',
       [id, d.email, d.nombre, d.rol, d.empleado_id, d.activo]);
     if (!r.rowCount) throw error(404, 'Usuario no encontrado.');

@@ -6,7 +6,7 @@ import { fechaHora } from '../../lib/formato';
 const ACCION: Record<string, string> = {
   crear: 'Creó', editar: 'Editó', eliminar: 'Eliminó', login: 'Entró', login_fallido: 'Intento de entrada fallido', ver_foto: 'Vio foto',
   exportar: 'Exportó', marcar: 'Marcó', marcacion_manual: 'Marcación manual', registrar_rostro: 'Registró rostro', borrar_rostro: 'Borró rostro',
-  crear_acceso: 'Creó acceso', restablecer_acceso: 'Restableció acceso', restablecer_clave: 'Restableció contraseña', cambiar_clave: 'Cambió su contraseña',
+  crear_acceso: 'Creó acceso', vincular_cuenta: 'Vinculó cuenta a empleado', restablecer_acceso: 'Restableció acceso', restablecer_clave: 'Restableció contraseña', cambiar_clave: 'Cambió su contraseña',
 };
 
 export default function Auditoria() {

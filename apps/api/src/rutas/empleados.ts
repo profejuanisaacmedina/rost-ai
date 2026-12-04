@@ -226,9 +226,20 @@ empleados.post('/:id/acceso', requierePermiso('usuarios.gestionar'), async (c) =
     if (!e) throw error(404, 'Empleado no encontrado.');
     // usuarios.email es único en toda la plataforma: se valida sin filtro de empresa
     await tx.query("select set_config('app.bypass', 'on', true)");
-    const ya = await una<{ id: string; empleado_id: string | null }>(tx, 'select id, empleado_id from usuarios where email = $1', [email]);
+    const ya = await una<{ id: string; empleado_id: string | null; empresa_id: string | null; rol: string }>(tx,
+      'select id, empleado_id, empresa_id, rol from usuarios where email = $1', [email]);
     const actual = await una<{ id: string }>(tx, 'select id from usuarios where empleado_id = $1', [id]);
-    if (ya && ya.id !== actual?.id) throw error(409, 'Ese correo ya está en uso por otra cuenta.');
+    if (actual?.id === u.id) throw error(400, 'Esta es tu propia cuenta: cambia tu contraseña en Mi cuenta.');
+    // Una cuenta que ya existe (p. ej. un administrador) se vincula al empleado sin cambiar su rol ni su contraseña
+    if (ya && !actual && ya.empresa_id === u.empresa_id && !ya.empleado_id) {
+      await tx.query('update usuarios set empleado_id = $2 where id = $1', [ya.id, id]);
+      await tx.query("select set_config('app.bypass', 'off', true)");
+      await auditar(tx, c, u, 'vincular_cuenta', 'empleado', id, { email, rol: ya.rol });
+      return { ...e, vinculado: ya.rol };
+    }
+    if (ya && ya.id !== actual?.id) {
+      throw error(409, ya.empleado_id && ya.empresa_id === u.empresa_id ? 'Ese correo ya es la cuenta de otro empleado.' : 'Ese correo ya está en uso por otra cuenta.');
+    }
     if (actual) {
       await tx.query('update usuarios set email = $2, rol = $3, hash = $4, debe_cambiar = true, activo = true, intentos_fallidos = 0, bloqueado_hasta = null where id = $1',
         [actual.id, email, rol, await hashClave(clave)]);
@@ -239,8 +250,9 @@ empleados.post('/:id/acceso', requierePermiso('usuarios.gestionar'), async (c) =
     }
     await tx.query("select set_config('app.bypass', 'off', true)");
     await auditar(tx, c, u, actual ? 'restablecer_acceso' : 'crear_acceso', 'empleado', id, { email, rol, enviar_correo });
-    return e;
+    return { ...e, vinculado: null as string | null };
   });
+  if (datosCorreo.vinculado) return c.json({ email, vinculado: true, rol: datosCorreo.vinculado });
   const correo = enviar_correo
     ? await enviarCorreo(correoClaveTemporal(email, datosCorreo.nombre, datosCorreo.empresa, clave)).then(() => 'enviado', (err) => (err as Error).message)
     : null;

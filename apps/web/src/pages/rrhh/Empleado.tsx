@@ -15,7 +15,7 @@ import { AreaTexto, Aviso, Boton, Campo, Cargando, Casilla, ClaveTemporal, Encab
 import { api } from '../../lib/api';
 import { fechaHora } from '../../lib/formato';
 import { cargarMotor, type Paso } from '../../lib/rostro';
-import { useSesion } from '../../lib/sesion';
+import { NOMBRE_ROL, useSesion, type Rol } from '../../lib/sesion';
 
 const VACIO = {
   codigo: '', cedula: '', nombres: '', apellidos: '', sexo: '', fecha_nacimiento: '', correo: '', telefono: '', cargo: '',
@@ -274,10 +274,10 @@ export default function Empleado() {
                   <p>{emp.usuario_email}</p>
                   <p className="text-slate-500">Rol: {emp.usuario_rol} · {emp.usuario_activo ? 'activo' : 'desactivado'}</p>
                 </div>
-              ) : <p className="text-sm text-slate-500">Sin cuenta. Puede entrar con su rostro (se crea su cuenta al primer ingreso) o puedes crearle una contraseña.</p>}
+              ) : <p className="text-sm text-slate-500">Sin cuenta. Puede entrar con su rostro (se crea su cuenta al primer ingreso), puedes crearle una contraseña o vincular la cuenta que ya tenga (por ejemplo, la de un administrador).</p>}
               {puede('usuarios.gestionar') && (
                 <Boton tam="sm" variante="secundario" className="mt-3" onClick={() => setAccesoAbierto(true)}>
-                  <KeyRound className="size-4" />{emp.usuario_id ? 'Restablecer contraseña' : 'Crear acceso con contraseña'}
+                  <KeyRound className="size-4" />{emp.usuario_id ? 'Restablecer contraseña' : 'Crear o vincular acceso'}
                 </Boton>
               )}
             </Tarjeta>
@@ -330,7 +330,7 @@ function RegistroRostro({ empleadoId, nombre, alCerrar }: { empleadoId: string; 
 function Acceso({ emp, alCerrar }: { emp: any; alCerrar: () => void }) {
   const [email, setEmail] = useState(emp.usuario_email && !emp.usuario_email.endsWith('.rostai') ? emp.usuario_email : emp.correo ?? '');
   const [rol, setRol] = useState(emp.usuario_rol ?? 'empleado');
-  const [res, setRes] = useState<{ email: string; clave_temporal: string; correo: string | null } | null>(null);
+  const [res, setRes] = useState<{ email: string; clave_temporal?: string; correo?: string | null; vinculado?: boolean; rol?: string } | null>(null);
   const [porCorreo, setPorCorreo] = useState(true);
   const [error, setError] = useState('');
   const [enviando, setEnviando] = useState(false);
@@ -343,15 +343,23 @@ function Acceso({ emp, alCerrar }: { emp: any; alCerrar: () => void }) {
   }
   return (
     <Modal abierto titulo="Acceso al portal" alCerrar={alCerrar}>
-      {res ? (
+      {res?.vinculado ? (
+        <div className="space-y-3">
+          <Aviso tipo="exito">La cuenta {res.email} ({NOMBRE_ROL[res.rol as Rol] ?? res.rol}) quedó vinculada a este empleado. Conserva su rol y su contraseña,
+            y ahora también puede marcar asistencia, hacer solicitudes y ver sus pagos en «Mi espacio».</Aviso>
+          <Boton onClick={alCerrar}>Listo</Boton>
+        </div>
+      ) : res ? (
         <div className="space-y-3">
           {res.correo === 'enviado' && <Aviso tipo="exito">Se envió la contraseña temporal a {res.email}.</Aviso>}
           {res.correo && res.correo !== 'enviado' && <Aviso>No se pudo enviar el correo: {res.correo}</Aviso>}
-          <ClaveTemporal email={res.email} clave={res.clave_temporal} />
+          <ClaveTemporal email={res.email} clave={res.clave_temporal!} />
           <Boton onClick={alCerrar}>Listo</Boton>
         </div>
       ) : (
         <form onSubmit={enviar} className="space-y-4">
+          {!emp.usuario_id && <p className="text-sm text-slate-600">Si esta persona ya tiene una cuenta en Rost-AI (por ejemplo, es administrador o de RRHH), escribe ese mismo correo:
+            su cuenta se vinculará a este empleado sin cambiar su rol ni su contraseña.</p>}
           <Campo etiqueta="Correo para entrar"><Entrada type="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></Campo>
           <Campo etiqueta="Rol">
             <Selector value={rol} onChange={(e) => setRol(e.target.value)}>
@@ -360,7 +368,7 @@ function Acceso({ emp, alCerrar }: { emp: any; alCerrar: () => void }) {
           </Campo>
           {error && <Aviso>{error}</Aviso>}
           <Casilla etiqueta="Enviar la contraseña temporal a este correo" checked={porCorreo} onChange={setPorCorreo} />
-          <Boton cargando={enviando}>Generar contraseña temporal</Boton>
+          <Boton cargando={enviando}>{emp.usuario_id ? 'Generar contraseña temporal' : 'Crear o vincular acceso'}</Boton>
         </form>
       )}
     </Modal>

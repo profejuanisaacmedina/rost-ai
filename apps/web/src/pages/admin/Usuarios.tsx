@@ -39,7 +39,7 @@ export default function Usuarios() {
         <Tabla columnas={['Usuario', 'Rol', 'Alcance', 'Estado', 'Último acceso', '']} vacio={!filas.length}>
           {filas.map((u) => (
             <tr key={u.id}>
-              <Td><span className="font-medium text-slate-900">{u.nombre}</span><span className="block text-xs text-slate-500">{u.email}{u.cedula ? ` · ${u.cedula}` : ''}</span></Td>
+              <Td><span className="font-medium text-slate-900">{u.nombre}</span><span className="block text-xs text-slate-500">{u.email}{u.cedula ? ` · empleado ${u.cedula}` : ''}</span></Td>
               <Td><Insignia color="azul">{NOMBRE_ROL[u.rol as Rol]}</Insignia></Td>
               <Td className="whitespace-normal text-xs">{u.alcance.length ? u.alcance.map((a: any) => a.nombre).join(', ') : <span className="text-slate-400">Toda la empresa{u.rol === 'supervisor' ? ' (sin alcance: solo su equipo)' : ''}</span>}</Td>
               <Td>
@@ -100,7 +100,7 @@ function FormUsuario({ u, alCerrar }: { u: any; alCerrar: (r: null | { clave?: {
               {['admin', 'rrhh', 'planilla', 'supervisor', 'recepcion', 'empleado'].map((r) => <option key={r} value={r}>{NOMBRE_ROL[r as Rol]}</option>)}
             </Selector>
           </Campo>
-          <Campo etiqueta="Empleado vinculado" ayuda="Necesario para marcar y para supervisar a su equipo.">
+          <Campo etiqueta="Empleado vinculado" ayuda="Cualquier rol, también el administrador, puede ser empleado: vincúlalo para que marque asistencia, haga solicitudes y vea sus pagos en «Mi espacio». Necesario para supervisar a su equipo.">
             <Selector value={d.empleado_id} onChange={(e) => setD({ ...d, empleado_id: e.target.value })}>
               <option value="">— Ninguno —</option>{cat.emps.map((x) => <option key={x.id} value={x.id}>{x.apellidos}, {x.nombres}</option>)}
             </Selector>
