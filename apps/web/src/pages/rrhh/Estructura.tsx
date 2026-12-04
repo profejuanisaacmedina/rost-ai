@@ -1,10 +1,11 @@
 import { hora12 } from '../../lib/formato';
-import { ChevronRight, Copy, Download, ExternalLink, List, Network, Pencil, Plus, Printer, Users } from 'lucide-react';
+import { ChevronRight, Copy, Download, ExternalLink, FileSpreadsheet, List, Network, Pencil, Plus, Printer, Users } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { FotoProtegida } from '../../components/Compartidos';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Aviso, Boton, Campo, Cargando, Casilla, cn, Encabezado, Entrada, Insignia, Modal, Selector, Tabla, Tarjeta, Td } from '../../components/ui';
 import { api } from '../../lib/api';
+import CargaEstructura from './CargaEstructura';
 
 const TIPO_UNIDAD: Record<string, string> = { direccion: 'Dirección ejecutiva', departamento: 'Departamento', seccion: 'Sección', otro: 'Otro' };
 const TIPO_JORNADA: Record<string, string> = { diurna: 'Diurna', nocturna: 'Nocturna', mixta: 'Mixta', especial: 'Especial' };
@@ -24,6 +25,7 @@ function Unidades() {
   const [editando, setEditando] = useState<any | null>(null);
   const [viendo, setViendo] = useState<string | null>(null);
   const [vista, setVista] = useState<'diagrama' | 'lista'>('diagrama');
+  const [cargando, setCargando] = useState(false);
   const cargar = () => api.get('/estructura/unidades').then(setFilas);
   useEffect(() => { cargar(); }, []);
   if (!filas) return <Cargando />;
@@ -54,6 +56,7 @@ function Unidades() {
           <button key={k} onClick={() => setVista(k)} className={cn('inline-flex items-center gap-1.5 rounded-md px-3 py-1', vista === k ? 'bg-white font-medium text-blue-800 shadow-sm' : 'text-slate-500')}><I className="size-3.5" />{t}</button>
         ))}
       </div>
+      <Boton tam="sm" variante="secundario" onClick={() => setCargando(true)}><FileSpreadsheet className="size-4" />Cargar desde Excel</Boton>
       <Boton tam="sm" onClick={() => setEditando({ tipo: 'direccion' })}><Plus className="size-4" />Nueva unidad</Boton>
     </>}>
       {filas.length === 0 ? <p className="text-sm text-slate-500">Crea la primera dirección ejecutiva.</p>
@@ -61,6 +64,7 @@ function Unidades() {
         : hijos(null).map((u) => <Nodo key={u.id} u={u} nivel={0} />)}
       {viendo && <DetalleUnidad unidad={filas.find((x) => x.id === viendo)} todas={filas}
         alEditar={(u) => { setViendo(null); setEditando(u); }} alCerrar={() => setViendo(null)} />}
+      <CargaEstructura entidad="unidades" abierto={cargando} alCerrar={() => setCargando(false)} alTerminar={cargar} />
       {editando && <FormUnidad u={editando} todas={filas} alCerrar={(ok) => { setEditando(null); if (ok) cargar(); }} />}
     </Tarjeta>
   );

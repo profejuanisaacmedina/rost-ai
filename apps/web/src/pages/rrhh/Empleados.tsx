@@ -1,10 +1,11 @@
-import { Plus, ScanFace, Search } from 'lucide-react';
+import { FileSpreadsheet, Plus, ScanFace, Search } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { FotoProtegida } from '../../components/Compartidos';
 import { Boton, Cargando, Encabezado, Entrada, Insignia, Selector, Tabla, Tarjeta, Td } from '../../components/ui';
 import { api } from '../../lib/api';
 import { useSesion } from '../../lib/sesion';
+import CargaEmpleados from './CargaEmpleados';
 
 const ESTADO_COLOR = { activo: 'verde', inactivo: 'gris', suspendido: 'rojo', licencia: 'ambar' } as const;
 
@@ -16,6 +17,8 @@ export default function Empleados() {
   const [dependencia, setDependencia] = useState('');
   const [estado, setEstado] = useState('activo');
   const [deps, setDeps] = useState<any[]>([]);
+  const [cargar, setCargar] = useState(false);
+  const [recargar, setRecargar] = useState(0);
 
   useEffect(() => { api.get('/estructura/dependencias').then(setDeps); }, []);
   useEffect(() => {
@@ -24,12 +27,18 @@ export default function Empleados() {
       api.get(`/empleados?${q}`).then(setFilas);
     }, 250);
     return () => clearTimeout(t);
-  }, [buscar, dependencia, estado]);
+  }, [buscar, dependencia, estado, recargar]);
 
   return (
     <>
       <Encabezado titulo="Empleados" descripcion="Expedientes, registro del rostro y acceso al portal."
-        acciones={puede('empleados.gestionar') && <Boton onClick={() => nav('/rrhh/empleados/nuevo')}><Plus className="size-4" />Nuevo empleado</Boton>} />
+        acciones={puede('empleados.gestionar') && (
+          <>
+            <Boton variante="secundario" onClick={() => setCargar(true)}><FileSpreadsheet className="size-4" />Cargar desde Excel</Boton>
+            <Boton onClick={() => nav('/rrhh/empleados/nuevo')}><Plus className="size-4" />Nuevo empleado</Boton>
+          </>
+        )} />
+      <CargaEmpleados abierto={cargar} alCerrar={() => setCargar(false)} alTerminar={() => setRecargar((n) => n + 1)} />
       <Tarjeta>
         <div className="mb-4 grid gap-3 sm:grid-cols-[1fr_220px_160px]">
           <div className="relative">

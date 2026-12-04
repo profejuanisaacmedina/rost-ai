@@ -37,6 +37,7 @@ function Items({ tipo }: { tipo: 'cargo' | 'nacionalidad' | 'tipo_sangre' }) {
   const [filas, setFilas] = useState<any[] | null>(null);
   const [editando, setEditando] = useState<any | null>(null);
   const [importando, setImportando] = useState(false);
+  const [vaciando, setVaciando] = useState(false);
   const [msg, setMsg] = useState<{ tipo: 'exito' | 'error'; texto: string } | null>(null);
   const cargar = () => api.get(`/catalogos/items?tipo=${tipo}`).then(setFilas);
   useEffect(() => { setFilas(null); cargar(); }, [tipo]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -48,7 +49,7 @@ function Items({ tipo }: { tipo: 'cargo' | 'nacionalidad' | 'tipo_sangre' }) {
     try {
       const archivo = await new Promise<string>((ok, mal) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = mal; r.readAsDataURL(f); });
       const r = await api.post(`/catalogos/items/importar?tipo=${tipo}`, { archivo });
-      setMsg({ tipo: 'exito', texto: `Importación lista: ${r.nuevos} nuevos de ${r.filas} filas${r.repetidos ? ` (${r.repetidos} ya existían)` : ''}.` });
+      setMsg({ tipo: 'exito', texto: `Importación lista: ${r.nuevos} nuevos de ${r.filas} filas${r.repetidos ? ` (${r.repetidos} ya existían)` : ''}.${r.enlazados ? ` ${r.enlazados} empleados quedaron enlazados de nuevo a su cargo.` : ''}` });
       cargar();
     } catch (e) { setMsg({ tipo: 'error', texto: (e as Error).message }); }
     finally { setImportando(false); }
@@ -65,6 +66,7 @@ function Items({ tipo }: { tipo: 'cargo' | 'nacionalidad' | 'tipo_sangre' }) {
         <Upload className="size-3.5" />{importando ? 'Importando…' : 'Importar Excel'}
         <input type="file" accept=".xlsx" className="hidden" disabled={importando} onChange={(e) => { importar(e.target.files?.[0]); e.target.value = ''; }} />
       </label>
+      {!!filas?.length && <Boton tam="sm" variante="secundario" onClick={() => setVaciando(true)}><Trash2 className="size-3.5" />Eliminar todos</Boton>}
       <Boton tam="sm" onClick={() => setEditando({})}><Plus className="size-3.5" />Nuevo {etiqueta}</Boton>
     </>}>
       {msg && <div className="mb-3"><Aviso tipo={msg.tipo}>{msg.texto}</Aviso></div>}
@@ -84,7 +86,42 @@ function Items({ tipo }: { tipo: 'cargo' | 'nacionalidad' | 'tipo_sangre' }) {
         </Tabla>
       )}
       {editando && <FormItem tipo={tipo} x={editando} alCerrar={(ok) => { setEditando(null); if (ok) cargar(); }} />}
+      {vaciando && filas && <Vaciar tipo={tipo} filas={filas} alCerrar={(texto) => { setVaciando(false); if (texto) { setMsg({ tipo: 'exito', texto }); cargar(); } }} />}
     </Tarjeta>
+  );
+}
+
+/** Elimina todo el catálogo (para volver a cargarlo). Pide escribir ELIMINAR. */
+function Vaciar({ tipo, filas, alCerrar }: { tipo: string; filas: any[]; alCerrar: (texto?: string) => void }) {
+  const [conf, setConf] = useState('');
+  const [error, setError] = useState('');
+  const [trabajando, setTrabajando] = useState(false);
+  const enUso = filas.reduce((s, x) => s + (x.en_uso || 0), 0);
+  const nombre = tipo === 'cargo' ? 'cargos' : tipo === 'tipo_sangre' ? 'tipos de sangre' : 'nacionalidades';
+  async function enviar(e: FormEvent) {
+    e.preventDefault(); setTrabajando(true); setError('');
+    try {
+      const r = await api.post(`/catalogos/items/vaciar?tipo=${tipo}`, { confirmacion: conf });
+      alCerrar(`Se eliminaron ${r.eliminados} ${nombre}.${r.desenlazados ? ` ${r.desenlazados} empleados conservan el nombre de su cargo y se vuelven a enlazar al importar el catálogo.` : ''}`);
+    } catch (err) { setError((err as Error).message); }
+    finally { setTrabajando(false); }
+  }
+  return (
+    <Modal abierto titulo={`Eliminar todos los ${nombre}`} alCerrar={() => alCerrar()}>
+      <form onSubmit={enviar} className="space-y-4">
+        <Aviso>Se eliminarán los {filas.length} {nombre} del catálogo. Esta acción no se puede deshacer.</Aviso>
+        {tipo === 'cargo' && enUso > 0 && (
+          <p className="text-sm text-slate-600">{enUso} empleados tienen uno de estos cargos: no se borra de su expediente (conservan el nombre del cargo) y,
+            al importar de nuevo un cargo con el mismo nombre, quedan enlazados otra vez.</p>
+        )}
+        <Campo etiqueta="Escribe ELIMINAR para confirmar"><Entrada autoFocus value={conf} onChange={(e) => setConf(e.target.value)} /></Campo>
+        {error && <Aviso>{error}</Aviso>}
+        <div className="flex justify-end gap-2">
+          <Boton type="button" variante="secundario" onClick={() => alCerrar()}>Cancelar</Boton>
+          <Boton variante="peligro" cargando={trabajando} disabled={conf.trim().toUpperCase() !== 'ELIMINAR'}>Eliminar todos</Boton>
+        </div>
+      </form>
+    </Modal>
   );
 }
 

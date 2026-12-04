@@ -6,7 +6,7 @@ import { Aviso, Boton, Campo, Cargando, Casilla, cn, Entrada, Insignia, Modal, S
 import { api } from '../lib/api';
 import { fechaCorta, hoyISO } from '../lib/formato';
 
-const VACIO = { tipo_trabajador: 'planilla', tipo_salario: 'fijo', salario: '', horas_mes: '208', frecuencia: 'quincenal', forma_pago: 'ach',
+const VACIO = { tipo_trabajador: 'planilla', tipo_salario: 'fijo', salario: '', sobresueldo: '0', horas_mes: '208', frecuencia: 'quincenal', forma_pago: 'ach',
   banco_id: '', tipo_cuenta: 'ahorro', cuenta: '', exento_isr: false, retencion_pct: '0' };
 
 /** Pestaña "Pago" del empleado: salario, forma de pago, cuenta, descuentos automáticos e historial. */
@@ -26,7 +26,7 @@ export default function PagoEmpleado({ empleadoId, editable }: { empleadoId: str
     e.preventDefault(); setMsg(null);
     try {
       await api.put(`/planilla/empleados/${empleadoId}/pago`, {
-        ...f, salario: Number(f.salario), horas_mes: Number(f.horas_mes), retencion_pct: Number(f.retencion_pct),
+        ...f, salario: Number(f.salario), sobresueldo: Number(f.sobresueldo || 0), horas_mes: Number(f.horas_mes), retencion_pct: Number(f.retencion_pct),
         banco_id: f.forma_pago === 'ach' ? f.banco_id || null : null, tipo_cuenta: f.forma_pago === 'ach' ? f.tipo_cuenta : null, cuenta: f.forma_pago === 'ach' ? f.cuenta || null : null,
       });
       setMsg({ tipo: 'exito', texto: 'Datos de pago guardados.' }); cargar();
@@ -56,6 +56,11 @@ export default function PagoEmpleado({ empleadoId, editable }: { empleadoId: str
               <Campo etiqueta={porHora ? 'Tarifa por hora (B/.)' : profesional ? 'Honorarios mensuales (B/.)' : 'Salario mensual (B/.)'}>
                 <Entrada type="number" step="0.01" min="0" required value={f.salario} onChange={set('salario')} />
               </Campo>
+              {!porHora && !profesional && (
+                <Campo etiqueta="Sobresueldo mensual (B/.)" ayuda="Sector público. Informativo: aún no se suma en el cálculo de la planilla.">
+                  <Entrada type="number" step="0.01" min="0" value={f.sobresueldo} onChange={set('sobresueldo')} />
+                </Campo>
+              )}
               {!porHora && <Campo etiqueta="Horas al mes" ayuda="Para la tarifa de las horas extra (48 h × 52 / 12 = 208)."><Entrada type="number" step="0.5" min="1" value={f.horas_mes} onChange={set('horas_mes')} /></Campo>}
               <div className="flex items-end pb-2 text-sm text-slate-600">Tarifa por hora: <b className="ml-1">{dinero(tarifa || 0)}</b></div>
             </div>

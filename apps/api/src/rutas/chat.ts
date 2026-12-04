@@ -7,6 +7,7 @@ import { conEmpresa, una, varias, type Tx } from '../lib/db.js';
 import { cuerpo, error, texto } from '../lib/http.js';
 import { ErrorIA, preguntarIA } from '../lib/ia.js';
 import { calcularSaldos } from '../lib/saldos.js';
+import { politicasRelevantes, textoPoliticas } from '../lib/conocimiento.js';
 import { ahoraLocal } from './comun.js';
 import { leerJson, mensajeErrorIA } from './ia.js';
 
@@ -54,19 +55,14 @@ async function contextoEmpleado(tx: Tx, empresaId: string, empleadoId: string, u
   const procesos = await varias(tx, `select codigo, nombre, descripcion, unidad, requiere_evidencia, flujo from procesos where activo order by orden`);
   const feriados = await varias(tx, `select fecha, nombre from feriados where fecha between $1::date and $1::date + 90 order by fecha`, [a.fecha]);
   // Políticas: todas si caben; si no, las más relacionadas con el mensaje
-  const articulos = await varias<{ titulo: string; contenido: string }>(tx, 'select titulo, contenido from base_conocimiento where activo order by titulo');
-  const palabras = new Set(ultimoMensaje.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').split(/\W+/).filter((w) => w.length > 3));
-  const puntaje = (t: string) => { const x = t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); let n = 0; for (const w of palabras) if (x.includes(w)) n++; return n; };
-  let total = 0;
-  const politicas = articulos.reduce((s, x) => s + x.contenido.length, 0) <= MAX_CONOCIMIENTO ? articulos
-    : [...articulos].sort((x, y) => puntaje(y.titulo + y.contenido) - puntaje(x.titulo + x.contenido)).filter((x) => (total += x.contenido.length) <= MAX_CONOCIMIENTO);
+  const politicas = await politicasRelevantes(tx, ultimoMensaje, MAX_CONOCIMIENTO);
   return {
     empresa: String(e?.empresa ?? 'la empresa'),
     texto: `<hoy>${a.fecha} ${a.hora.slice(0, 5)}</hoy>
 <empleado>${JSON.stringify({ ...e, saldos: { vacaciones: saldos.vacaciones, compensatorio: saldos.compensatorio, incapacidad: saldos.incapacidad }, solicitudes_recientes: solicitudes, marcaciones_14_dias: marcaciones })}</empleado>
 <procesos>${JSON.stringify(procesos)}</procesos>
 <feriados>${JSON.stringify(feriados)}</feriados>
-<politicas>${politicas.length ? politicas.map((p) => `## ${p.titulo}\n${p.contenido}`).join('\n\n') : 'La empresa aún no cargó políticas en la base de conocimiento.'}</politicas>`,
+${textoPoliticas(politicas)}`,
   };
 }
 

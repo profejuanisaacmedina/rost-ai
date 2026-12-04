@@ -4,7 +4,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import ExcelJS from 'exceljs';
 import { auditar, empresaDe, requierePermiso, requiereSesion, type Vars } from '../lib/auth.js';
-import { comoSistema, conEmpresa, una, varias } from '../lib/db.js';
+import { comoSistema, conEmpresa, una, varias, type Tx } from '../lib/db.js';
 import { cuerpo, error, fecha, texto, textoOpc } from '../lib/http.js';
 import { cargarFeriados } from '../lib/feriados.js';
 
@@ -42,6 +42,14 @@ catalogos.get('/items', async (c) => {
       from catalogo_items i where i.tipo = $1 order by i.activo desc, i.nombre`, [tipo])));
 });
 
+/** Enlaza al cargo del catálogo a los empleados que tienen el nombre del cargo pero no el enlace (p. ej. tras vaciar y volver a cargar el catálogo). */
+async function enlazarCargos(tx: Tx): Promise<number> {
+  const r = await tx.query(`update empleados e set cargo_id = i.id from catalogo_items i
+    where i.tipo = 'cargo' and e.cargo_id is null and e.cargo is not null
+      and lower(regexp_replace(btrim(e.cargo), '[[:space:]]+', ' ', 'g')) = lower(regexp_replace(btrim(i.nombre), '[[:space:]]+', ' ', 'g'))`);
+  return r.rowCount ?? 0;
+}
+
 const itemEsquema = z.object({ codigo: textoOpc(40), nombre: texto(150).min(1, 'El nombre es obligatorio'), activo: z.boolean().default(true) });
 
 catalogos.post('/items', gestiona, async (c) => {
@@ -53,6 +61,7 @@ catalogos.post('/items', gestiona, async (c) => {
       [u.empresa_id, tipo, d.codigo, d.nombre, d.activo]);
     if (!r) throw error(409, `"${d.nombre}" ya existe en el catálogo.`);
     await auditar(tx, c, u, 'crear', `catalogo_${tipo}`, r.id, { nombre: d.nombre });
+    if (tipo === 'cargo') await enlazarCargos(tx);
     return r.id;
   });
   return c.json({ id });
@@ -82,6 +91,25 @@ catalogos.delete('/items/:id', gestiona, async (c) => {
     await auditar(tx, c, u, 'eliminar', 'catalogo', c.req.param('id'));
   });
   return c.json({ ok: true });
+});
+
+/**
+ * Vacía el catálogo para volver a cargarlo. Los empleados conservan el nombre de su cargo (texto) y quedan sin enlace;
+ * al importar o crear de nuevo un cargo con el mismo nombre se vuelven a enlazar solos.
+ */
+catalogos.post('/items/vaciar', gestiona, async (c) => {
+  const u = c.get('usuario');
+  const tipo = tipoValido(c.req.query('tipo'));
+  const { confirmacion } = await cuerpo(c, z.object({ confirmacion: z.string() }));
+  if (confirmacion.trim().toUpperCase() !== 'ELIMINAR') throw error(400, 'Escribe ELIMINAR para confirmar.');
+  const r = await conEmpresa(empresaDe(u), async (tx) => {
+    const desenlazados = tipo === 'cargo'
+      ? (await tx.query("update empleados set cargo_id = null where cargo_id in (select id from catalogo_items where tipo = 'cargo')")).rowCount ?? 0 : 0;
+    const eliminados = (await tx.query('delete from catalogo_items where tipo = $1', [tipo])).rowCount ?? 0;
+    await auditar(tx, c, u, 'vaciar', `catalogo_${tipo}`, null, { eliminados, desenlazados });
+    return { eliminados, desenlazados };
+  });
+  return c.json(r);
 });
 
 /** Plantilla de Excel para importar: columna A = nombre, B = código (opcional). */
@@ -124,8 +152,9 @@ catalogos.post('/items/importar', gestiona, async (c) => {
         [u.empresa_id, tipo, f.codigo, f.nombre]);
       nuevos += x.rowCount ?? 0;
     }
-    await auditar(tx, c, u, 'importar', `catalogo_${tipo}`, null, { filas: filas.length, nuevos });
-    return { filas: filas.length, nuevos, repetidos: filas.length - nuevos };
+    const enlazados = tipo === 'cargo' ? await enlazarCargos(tx) : 0;
+    await auditar(tx, c, u, 'importar', `catalogo_${tipo}`, null, { filas: filas.length, nuevos, enlazados });
+    return { filas: filas.length, nuevos, repetidos: filas.length - nuevos, enlazados };
   });
   return c.json(r);
 });

@@ -178,7 +178,8 @@ export function seudonimizar(resultados: Resultado[]) {
 }
 
 export const PROMPT_PLAN = `Eres el analista de datos de Rost-AI, una plataforma de Recursos Humanos.
-Convierte la pregunta del usuario en un PLAN de consultas en JSON sobre estas fuentes de datos:
+Convierte la pregunta del usuario en un PLAN de consultas en JSON sobre estas fuentes de datos
+(y usa la base de conocimiento de la empresa, en <politicas>, para las preguntas sobre normas y procedimientos):
 
 {FUENTES}
 
@@ -188,7 +189,7 @@ Formato (solo JSON, sin texto adicional):
   "agrupar": ["dependencia"],
   "medidas": [{"fn": "contar", "nombre": "entradas"}, {"fn": "contar", "campo": "tardanza_min", "nombre": "tardanzas"}, {"fn": "promedio", "campo": "tardanza_min", "nombre": "minutos_promedio"}],
   "orden": [{"campo": "tardanzas", "dir": "desc"}], "limite": 20}],
- "respuesta_directa": null}
+ "respuesta_directa": null, "fuentes": []}
 
 Reglas:
 - Operadores: = != > >= < <= contiene en es_nulo no_nulo. Funciones: contar contar_distintos suma promedio minimo maximo.
@@ -196,12 +197,19 @@ Reglas:
 - Para contar empleados distintos usa {"fn": "contar_distintos", "campo": "cedula"}.
 - Las fechas van en formato AAAA-MM-DD. Usa la fecha de hoy del contexto para "este mes", "la semana pasada", etc.
 - Si la pregunta no necesita datos (saludo, ayuda), deja "consultas" vacío y responde en "respuesta_directa".
-- Si la pregunta pide algo que no está en las fuentes (salarios, evaluaciones, datos de salud), deja "consultas" vacío y explícalo en "respuesta_directa".`;
+- Si la pregunta es sobre políticas, reglamentos, beneficios o procedimientos de la empresa (p. ej. "¿cuántos días de vacaciones corresponden?",
+  "¿cómo se justifica una tardanza?"), deja "consultas" vacío y respóndela en "respuesta_directa" SOLO con lo que diga <politicas>;
+  pon en "fuentes" los títulos exactos de los artículos que usaste. Si <politicas> no lo dice, dilo: no inventes normas.
+- Si la pregunta combina datos y normas (p. ej. "¿quiénes superan el máximo de tardanzas que permite el reglamento?"), lee el criterio en <politicas>,
+  úsalo en los filtros de las consultas y pon el título del artículo en "fuentes".
+- Si la pregunta pide algo que no está en las fuentes de datos ni en <politicas> (salarios, evaluaciones, datos de salud), deja "consultas" vacío y explícalo en "respuesta_directa".`;
 
 export const PROMPT_RESPUESTA = `Eres el analista de datos de Rost-AI. Con los resultados de las consultas, responde la pregunta en español, claro y breve.
 Los empleados aparecen como códigos [E1], [E2]...: úsalos tal cual (el sistema los cambia por los nombres reales).
 Devuelve solo JSON:
 {"respuesta": "texto con la conclusión principal y cifras clave (puedes usar **negritas** y listas con -)",
+ "fuentes": ["títulos exactos de los artículos de <politicas> que usaste (vacío si ninguno)"],
  "bloques": [{"tipo": "cifra" | "tabla" | "barras", "consulta": "q1", "titulo": "...", "x": "campo de etiquetas (barras)", "y": "campo numérico (barras o cifra)"}]}
 - "cifra": un número destacado (consulta con una sola fila). "barras": comparación entre grupos (máximo 20 barras). "tabla": detalle.
-- No inventes datos: si los resultados están vacíos, dilo y sugiere cómo reformular.`;
+- No inventes datos: si los resultados están vacíos, dilo y sugiere cómo reformular.
+- Si alguna norma de <politicas> ayuda a interpretar los resultados (límites, plazos, sanciones), menciónala brevemente y cita su título en "fuentes".`;

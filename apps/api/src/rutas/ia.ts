@@ -1,4 +1,4 @@
-// Consulta con IA (R18) y base de conocimiento de RRHH (la usa el chatbot).
+// Consulta con IA (R18) y base de conocimiento de RRHH (la usan el chatbot y la consulta).
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { auditar, empresaDe, requiereModulo, requierePermiso, requiereSesion, type Vars } from '../lib/auth.js';
@@ -7,6 +7,7 @@ import { cuerpo, error, texto } from '../lib/http.js';
 import { ErrorIA, preguntarIA } from '../lib/ia.js';
 import { describirFuentes, ejecutarPlan, PROMPT_PLAN, PROMPT_RESPUESTA, seudonimizar, validarPlan, type Plan } from '../lib/consulta.js';
 import { ahoraLocal } from './comun.js';
+import { politicasRelevantes, textoPoliticas } from '../lib/conocimiento.js';
 
 export const ia = new Hono<Vars>();
 ia.use('*', requiereSesion);
@@ -41,32 +42,41 @@ ia.post('/consulta', requiereModulo('consulta_ia'), requierePermiso('ia.consulta
   }));
   const uso = { empresaId: u.empresa_id, usuarioId: u.id, tipo: 'consulta' as const };
   const emp = empresaDe(u);
+  let titulos: string[] = [];
   const contexto = await conEmpresa(emp, async (tx) => {
     const a = await ahoraLocal(tx, emp);
     const dias = new Date(`${a.fecha}T12:00:00`).toLocaleDateString('es', { weekday: 'long' });
     const deps = await varias<{ nombre: string }>(tx, 'select nombre from dependencias where activo order by nombre limit 50');
     const unis = await varias<{ nombre: string }>(tx, 'select nombre from unidades where activo order by nombre limit 80');
-    return `Hoy: ${a.fecha} (${dias}). Dependencias: ${deps.map((x) => x.nombre).join(', ') || 'ninguna'}. Unidades: ${unis.map((x) => x.nombre).join(', ') || 'ninguna'}.`;
+    // Base de conocimiento: las políticas más relacionadas con la pregunta (y la anterior, por si es una repregunta)
+    const politicas = await politicasRelevantes(tx, `${d.pregunta} ${d.historial.at(-1)?.p ?? ''}`, 20_000);
+    titulos = politicas.map((x) => x.titulo);
+    return `<contexto>Hoy: ${a.fecha} (${dias}). Dependencias: ${deps.map((x) => x.nombre).join(', ') || 'ninguna'}. Unidades: ${unis.map((x) => x.nombre).join(', ') || 'ninguna'}.</contexto>
+${textoPoliticas(politicas)}`;
   });
+  /** Títulos de la base de conocimiento que la IA dice haber usado (solo los que existen). */
+  const fuentesDe = (x: unknown) => Array.isArray(x) ? [...new Set(x.map(String).filter((t) => titulos.includes(t)))].slice(0, 6) : [];
   const historial = d.historial.map((h) => `Pregunta: ${h.p}\nRespuesta: ${h.r}`).join('\n\n');
-  const base = `<contexto>${contexto}</contexto>${historial ? `\n<conversacion_previa>\n${historial}\n</conversacion_previa>` : ''}\n<pregunta>${d.pregunta}</pregunta>`;
+  const base = `${contexto}${historial ? `\n<conversacion_previa>\n${historial}\n</conversacion_previa>` : ''}\n<pregunta>${d.pregunta}</pregunta>`;
   try {
     // 1) Plan (un reintento si no es válido)
     let plan: Plan | null = null;
     let errores: string[] = [];
+    let fuentesPlan: string[] = [];
     let entrada = base;
     for (let intento = 0; intento < 2 && !plan; intento++) {
       const r = await preguntarIA({ sistema: PROMPT_PLAN.replace('{FUENTES}', describirFuentes()), texto: entrada, maxTokens: 2000, json: true }, uso);
       try {
-        const v = validarPlan(leerJson(r.texto));
-        if (v.errores.length) errores = v.errores; else plan = v.plan;
+        const json = leerJson<{ fuentes?: unknown }>(r.texto);
+        const v = validarPlan(json);
+        if (v.errores.length) errores = v.errores; else { plan = v.plan; fuentesPlan = fuentesDe(json.fuentes); }
       } catch { errores = ['La respuesta no era un JSON válido.']; }
       if (!plan) entrada = `${base}\n\nTu plan anterior tenía estos errores:\n- ${errores.join('\n- ')}\nCorrígelo y responde solo con el JSON.`;
     }
     if (!plan) throw error(422, 'No pude convertir tu pregunta en una consulta. Prueba indicando el periodo, la dependencia o el tipo de dato.');
     if (!plan.consultas.length) {
       await conEmpresa(emp, (tx) => auditar(tx, c, u, 'consulta_ia', 'ia', null, { pregunta: d.pregunta }));
-      return c.json({ respuesta: plan.respuesta_directa || 'No encontré datos para responder esa pregunta.', bloques: [], resultados: [] });
+      return c.json({ respuesta: plan.respuesta_directa || 'No encontré datos para responder esa pregunta.', bloques: [], resultados: [], fuentes: fuentesPlan });
     }
     // 2) Ejecución (solo lectura, dentro de la empresa y del alcance del usuario)
     const resultados = await conEmpresa(emp, async (tx) => {
@@ -81,12 +91,13 @@ ia.post('/consulta', requiereModulo('consulta_ia'), requierePermiso('ia.consulta
       texto: `${base}\n<plan>${JSON.stringify(plan.consultas)}</plan>\n<resultados>${JSON.stringify(ocultos)}</resultados>`,
       maxTokens: 3000, json: true,
     }, uso);
-    let salida: { respuesta?: string; bloques?: { tipo: string; consulta: string; titulo?: string; x?: string; y?: string }[] };
+    let salida: { respuesta?: string; fuentes?: unknown; bloques?: { tipo: string; consulta: string; titulo?: string; x?: string; y?: string }[] };
     try { salida = leerJson(r.texto); } catch { salida = { respuesta: r.texto, bloques: [] }; }
     const ids = new Set(resultados.map((x) => x.id));
     const bloques = (salida.bloques ?? []).filter((b) => ids.has(b.consulta) && ['cifra', 'tabla', 'barras'].includes(b.tipo)).slice(0, 6);
     if (!bloques.length) for (const x of resultados) if (x.filas.length) bloques.push({ tipo: 'tabla', consulta: x.id, titulo: '' });
-    return c.json({ respuesta: revelar(salida.respuesta ?? ''), bloques: bloques.map((b) => ({ ...b, titulo: b.titulo ? revelar(b.titulo) : b.titulo })), resultados });
+    return c.json({ respuesta: revelar(salida.respuesta ?? ''), bloques: bloques.map((b) => ({ ...b, titulo: b.titulo ? revelar(b.titulo) : b.titulo })), resultados,
+      fuentes: [...new Set([...fuentesPlan, ...fuentesDe(salida.fuentes)])] });
   } catch (e) {
     if (e instanceof ErrorIA) throw error(503, mensajeErrorIA(e));
     throw e;

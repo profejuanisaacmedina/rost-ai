@@ -51,11 +51,15 @@ const empleadoEsquema = z.object({
   vip: z.boolean().default(false), // Empleado VIP: no registra asistencia
   cargo_id: uuidOpc,
   res_pais: z.string().length(2).toUpperCase().nullish().or(z.literal('')).transform((v) => (v ? v : null)),
+  // Sector público (planilla MITRADEL / ANTAI)
+  posicion: textoOpc(20),
+  objeto_gasto: textoOpc(20),
+  condicion: textoOpc(40),
 });
 const COLS = ['codigo', 'cedula', 'nombres', 'apellidos', 'sexo', 'fecha_nacimiento', 'correo', 'telefono', 'cargo', 'dependencia_id',
   'unidad_id', 'jornada_id', 'jefe_id', 'fecha_ingreso', 'estado', 'datos', 'estado_civil', 'nacionalidad', 'seguro_social',
   'res_provincia_id', 'res_distrito_id', 'res_corregimiento_id', 'res_direccion', 'lugar_trabajo', 'nivel_academico', 'profesion',
-  'perfil_profesional', 'discapacidad', 'cargo_id', 'res_pais', 'vip'] as const;
+  'perfil_profesional', 'discapacidad', 'cargo_id', 'res_pais', 'vip', 'posicion', 'objeto_gasto', 'condicion'] as const;
 
 /**
  * Normaliza antes de guardar: el cargo se toma del catálogo (se guarda también su nombre),

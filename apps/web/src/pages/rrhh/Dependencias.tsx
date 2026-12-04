@@ -1,9 +1,10 @@
-import { Building2, Camera, Crosshair, Mail, MapPin, Pencil, Phone, Plus, Users } from 'lucide-react';
+import { Building2, Camera, Crosshair, FileSpreadsheet, Mail, MapPin, Pencil, Phone, Plus, Users } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { FotoProtegida, Mapa, UbicacionCampos } from '../../components/Compartidos';
 import { Aviso, Boton, Campo, Cargando, Casilla, Encabezado, Entrada, Indicador, Insignia, Modal, Selector } from '../../components/ui';
 import { api, imagenComoDataUrl, ubicacion } from '../../lib/api';
 import { useSesion } from '../../lib/sesion';
+import CargaEstructura from './CargaEstructura';
 
 const TIPOS: Record<string, string> = { sede: 'Sede', sucursal: 'Sucursal', instalacion: 'Instalación', oficina: 'Oficina', otro: 'Otro' };
 
@@ -12,6 +13,7 @@ export default function Dependencias() {
   const [filas, setFilas] = useState<any[] | null>(null);
   const [editando, setEditando] = useState<any | null>(null);
   const [version, setVersion] = useState(0);
+  const [cargando, setCargando] = useState(false);
   const cargar = () => api.get('/estructura/dependencias').then(setFilas);
   useEffect(() => { cargar(); }, []);
   if (!filas) return <Cargando />;
@@ -20,7 +22,10 @@ export default function Dependencias() {
   return (
     <>
       <Encabezado titulo="Dependencias" descripcion="Sedes, sucursales e instalaciones con su ubicación, contactos y geocerca."
-        acciones={puede('estructura.gestionar') && <Boton onClick={() => setEditando({})}><Plus className="size-4" />Nueva dependencia</Boton>} />
+        acciones={puede('estructura.gestionar') && <>
+          <Boton variante="secundario" onClick={() => setCargando(true)}><FileSpreadsheet className="size-4" />Cargar desde Excel</Boton>
+          <Boton onClick={() => setEditando({})}><Plus className="size-4" />Nueva dependencia</Boton>
+        </>} />
       <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Indicador titulo="Dependencias activas" valor={filas.filter((d) => d.activo).length} icono={<Building2 className="size-5" />} />
         <Indicador titulo="Trabajadores asignados" valor={total} color="emerald" icono={<Users className="size-5" />} />
@@ -52,6 +57,7 @@ export default function Dependencias() {
           </article>
         ))}
       </div>
+      <CargaEstructura entidad="dependencias" abierto={cargando} alCerrar={() => setCargando(false)} alTerminar={cargar} />
       {editando && <FormDependencia dep={editando} todas={filas} alCerrar={(ok) => { setEditando(null); if (ok) { cargar(); setVersion((v) => v + 1); } }} />}
     </>
   );

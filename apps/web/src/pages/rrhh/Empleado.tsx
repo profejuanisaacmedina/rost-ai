@@ -20,7 +20,7 @@ import { useSesion } from '../../lib/sesion';
 const VACIO = {
   codigo: '', cedula: '', nombres: '', apellidos: '', sexo: '', fecha_nacimiento: '', correo: '', telefono: '', cargo: '',
   dependencia_id: '', unidad_id: '', jornada_id: '', jefe_id: '', fecha_ingreso: '', estado: 'activo',
-  estado_civil: '', nacionalidad: '', seguro_social: '', cargo_id: '', res_pais: '', res_direccion: '', lugar_trabajo: '', nivel_academico: '', profesion: '', perfil_profesional: '',
+  estado_civil: '', nacionalidad: '', seguro_social: '', cargo_id: '', posicion: '', objeto_gasto: '', condicion: '', res_pais: '', res_direccion: '', lugar_trabajo: '', nivel_academico: '', profesion: '', perfil_profesional: '',
 };
 type Form = typeof VACIO;
 type Residencia = { provincia_id: number | null; distrito_id: number | null; corregimiento_id: number | null };
@@ -222,6 +222,12 @@ export default function Empleado() {
                 <Selector {...campo('jefe_id')}><option value="">—</option>{catalogos.jefes.filter((j) => j.id !== id).map((j) => <option key={j.id} value={j.id}>{j.apellidos}, {j.nombres}</option>)}</Selector>
               </Campo>
               <Campo etiqueta="Fecha de ingreso"><Entrada type="date" {...campo('fecha_ingreso')} /></Campo>
+              <Campo etiqueta="Condición del nombramiento" ayuda="Permanente, Transitorio, Contingente…">
+                <Entrada {...campo('condicion')} list="condiciones-nombramiento" />
+                <datalist id="condiciones-nombramiento">{['Permanente', 'Transitorio', 'Contingente', 'Eventual', 'Interino'].map((x) => <option key={x} value={x} />)}</datalist>
+              </Campo>
+              <Campo etiqueta="Número de posición" ayuda="Sector público."><Entrada {...campo('posicion')} /></Campo>
+              <Campo etiqueta="Objeto de gasto" ayuda="Sector público, p. ej. 001."><Entrada {...campo('objeto_gasto')} /></Campo>
               <Campo etiqueta="Estado">
                 <Selector {...campo('estado')}><option value="activo">Activo</option><option value="licencia">En licencia</option><option value="suspendido">Suspendido</option><option value="inactivo">Inactivo</option></Selector>
               </Campo>

@@ -1,7 +1,7 @@
 import {
   Bell, BookOpen, Bot, Building2, CalendarDays, ClipboardList, Clock, ContactRound, DoorOpen, FileClock, Fingerprint, FolderOpen, Headset, Inbox,
   FileText, HandCoins, Landmark, LayoutDashboard, ListChecks, LogOut, Mail, Menu, MonitorSmartphone, Network, Receipt, Send, Settings2, ShieldCheck,
-  SlidersHorizontal, Sparkles, Undo2, UserCircle, Wallet, ClipboardCheck, BarChart3, Trash2, Award,
+  SlidersHorizontal, Sparkles, Undo2, UserCircle, Wallet, ClipboardCheck, BarChart3, Trash2, Award, ChevronDown,
   UserCog, Users, Workflow, X,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type ComponentType } from 'react';
@@ -36,22 +36,38 @@ const SECCIONES: { titulo: string; items: Item[] }[] = [
     ],
   },
   {
-    titulo: 'Recursos Humanos',
+    // Recursos Humanos, agrupado por función
+    titulo: 'Personal',
     items: [
       { a: '/rrhh', texto: 'Inicio', icono: LayoutDashboard, permiso: 'empleados.ver' },
       { a: '/rrhh/empleados', texto: 'Empleados', icono: Users, permiso: 'empleados.ver' },
       { a: '/rrhh/marcaciones', texto: 'Marcaciones', icono: Clock, permiso: 'marcaciones.ver' },
+    ],
+  },
+  {
+    titulo: 'Gestión del talento',
+    items: [
       { a: '/rrhh/solicitudes', texto: 'Solicitudes', icono: ClipboardList, permiso: 'solicitudes.ver', modulo: 'solicitudes' },
+      { a: '/rrhh/procesos', texto: 'Procesos y flujos', icono: Workflow, permiso: 'procesos.gestionar', modulo: 'solicitudes' },
       { a: '/rrhh/desempeno', texto: 'Evaluación del desempeño', icono: ClipboardCheck, permiso: 'desempeno.gestionar', modulo: 'desempeno' },
       { a: '/rrhh/desempeno', texto: 'Evaluar a mi equipo', icono: ClipboardCheck, permiso: 'desempeno.evaluar', modulo: 'desempeno' },
-      { a: '/rrhh/procesos', texto: 'Procesos y flujos', icono: Workflow, permiso: 'procesos.gestionar', modulo: 'solicitudes' },
-      { a: '/rrhh/atencion', texto: 'Atención de chat', icono: Headset, permiso: 'chat.atender', modulo: 'asistente' },
-      { a: '/rrhh/consulta', texto: 'Consulta con IA', icono: Sparkles, permiso: 'ia.consultar', modulo: 'consulta_ia' },
+      { a: '/documentos/modelos', texto: 'Modelos de documentos', icono: FileText, permiso: 'documentos.gestionar', modulo: 'documentos' },
+    ],
+  },
+  {
+    titulo: 'Organización',
+    items: [
       { a: '/rrhh/dependencias', texto: 'Dependencias', icono: Building2, permiso: 'empleados.ver' },
       { a: '/rrhh/estructura', texto: 'Organigrama', icono: Network, permiso: 'estructura.gestionar' },
       { a: '/rrhh/catalogos', texto: 'Catálogos', icono: ListChecks, permiso: 'estructura.gestionar' },
-      { a: '/documentos/modelos', texto: 'Modelos de documentos', icono: FileText, permiso: 'documentos.gestionar', modulo: 'documentos' },
+    ],
+  },
+  {
+    titulo: 'Asistente e IA',
+    items: [
+      { a: '/rrhh/atencion', texto: 'Atención de chat', icono: Headset, permiso: 'chat.atender', modulo: 'asistente' },
       { a: '/rrhh/conocimiento', texto: 'Base de conocimiento', icono: BookOpen, permiso: 'procesos.gestionar', modulo: 'asistente' },
+      { a: '/rrhh/consulta', texto: 'Consulta con IA', icono: Sparkles, permiso: 'ia.consultar', modulo: 'consulta_ia' },
     ],
   },
   {
@@ -160,6 +176,13 @@ export default function Layout() {
   const modulos = yo?.empresa?.modulos ?? [];
   const tiene = (m?: Modulo) => !m || !yo?.empresa || modulos.includes(m);
   const secciones = SECCIONES.map((s) => ({ ...s, items: s.items.filter((i) => puede(i.permiso) && tiene(i.modulo)) })).filter((s) => s.items.length);
+  // Secciones plegadas por el usuario (se recuerdan en este navegador); la de la página actual siempre se ve
+  const [plegadas, setPlegadas] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem('rostai.menu.plegadas') || '[]'); } catch { return []; } });
+  const plegar = (titulo: string) => setPlegadas((p) => {
+    const n = p.includes(titulo) ? p.filter((x) => x !== titulo) : [...p, titulo];
+    localStorage.setItem('rostai.menu.plegadas', JSON.stringify(n));
+    return n;
+  });
   // Bandeja de aprobaciones: visible para jefes, RRHH y administradores (o cualquiera con algo pendiente)
   const [bandeja, setBandeja] = useState({ pendientes: 0, vencidas: 0 });
   useEffect(() => {
@@ -201,11 +224,18 @@ export default function Layout() {
             )}
           </NavLink>
         )}
-        {secciones.map((s) => (
+        {secciones.map((s) => {
+          const activa = s.items.some((i) => i.a === '/rrhh' ? loc.pathname === '/rrhh' : loc.pathname.startsWith(i.a));
+          const plegada = !activa && plegadas.includes(s.titulo);
+          return (
           <div key={s.titulo}>
-            <p className="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-blue-300/80">{s.titulo}</p>
-            {s.items.map((i) => (
-              <NavLink key={i.a} to={i.a} end={i.a === '/rrhh'} onClick={() => setAbierto(false)}
+            <button type="button" onClick={() => plegar(s.titulo)} aria-expanded={!plegada} disabled={activa}
+              className="group flex w-full items-center px-3 pb-1.5 text-left text-[11px] font-semibold uppercase tracking-wider text-blue-300/80 hover:text-blue-100 disabled:hover:text-blue-300/80">
+              {s.titulo}
+              {!activa && <ChevronDown className={cn('ml-auto size-3.5 opacity-0 transition group-hover:opacity-100', plegada && '-rotate-90 opacity-100')} />}
+            </button>
+            {!plegada && s.items.map((i) => (
+              <NavLink key={i.a + i.permiso} to={i.a} end={i.a === '/rrhh'} onClick={() => setAbierto(false)}
                 className={({ isActive }) => cn('flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition',
                   isActive ? 'bg-white/15 font-medium text-white' : 'text-blue-100 hover:bg-white/10 hover:text-white')}>
                 <i.icono className="size-4.5 shrink-0" />{i.texto}
@@ -213,7 +243,8 @@ export default function Layout() {
               </NavLink>
             ))}
           </div>
-        ))}
+          );
+        })}
       </div>
     </nav>
   );

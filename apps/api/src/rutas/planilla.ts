@@ -139,7 +139,7 @@ planilla.put('/conceptos/:id', gestiona, async (c) => {
 // ================================================================== Datos de pago del empleado
 const pagoEsquema = z.object({
   tipo_trabajador: z.enum(['planilla', 'servicios_profesionales']), tipo_salario: z.enum(['fijo', 'por_hora']),
-  salario: z.number().min(0).max(1_000_000), horas_mes: z.number().min(1).max(400).default(208),
+  salario: z.number().min(0).max(1_000_000), sobresueldo: z.number().min(0).max(1_000_000).default(0), horas_mes: z.number().min(1).max(400).default(208),
   frecuencia: z.enum(['semanal', 'quincenal', 'mensual']), forma_pago: z.enum(['ach', 'cheque', 'efectivo']),
   banco_id: uuidOpc, tipo_cuenta: z.enum(['ahorro', 'corriente']).nullish().transform((v) => v ?? null), cuenta: soloDigitos,
   exento_isr: z.boolean().default(false), retencion_pct: z.number().min(0).max(100).default(0),
@@ -170,13 +170,14 @@ planilla.put('/empleados/:id/pago', gestiona, async (c) => {
   await conEmpresa(empresaDe(u), async (tx) => {
     if (!(await una(tx, 'select 1 from empleados where id = $1', [c.req.param('id')]))) throw error(404, 'Empleado no encontrado.');
     await tx.query(`insert into empleado_pago (empleado_id, empresa_id, tipo_trabajador, tipo_salario, salario, horas_mes, frecuencia, forma_pago,
-        banco_id, tipo_cuenta, cuenta, exento_isr, retencion_pct)
-      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+        banco_id, tipo_cuenta, cuenta, exento_isr, retencion_pct, sobresueldo)
+      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
       on conflict (empleado_id) do update set tipo_trabajador = excluded.tipo_trabajador, tipo_salario = excluded.tipo_salario, salario = excluded.salario,
         horas_mes = excluded.horas_mes, frecuencia = excluded.frecuencia, forma_pago = excluded.forma_pago, banco_id = excluded.banco_id,
-        tipo_cuenta = excluded.tipo_cuenta, cuenta = excluded.cuenta, exento_isr = excluded.exento_isr, retencion_pct = excluded.retencion_pct, actualizado = now()`,
+        tipo_cuenta = excluded.tipo_cuenta, cuenta = excluded.cuenta, exento_isr = excluded.exento_isr, retencion_pct = excluded.retencion_pct,
+        sobresueldo = excluded.sobresueldo, actualizado = now()`,
       [c.req.param('id'), u.empresa_id, d.tipo_trabajador, d.tipo_salario, d.salario, d.horas_mes, d.frecuencia, d.forma_pago,
-        d.forma_pago === 'ach' ? d.banco_id : d.banco_id ?? null, d.tipo_cuenta, d.cuenta ? cifrar(d.cuenta) : null, d.exento_isr, d.retencion_pct]);
+        d.forma_pago === 'ach' ? d.banco_id : d.banco_id ?? null, d.tipo_cuenta, d.cuenta ? cifrar(d.cuenta) : null, d.exento_isr, d.retencion_pct, d.sobresueldo]);
     // Sin el número de cuenta en la auditoría
     await auditar(tx, c, u, 'editar', 'empleado_pago', c.req.param('id'), { ...d, cuenta: mascara(d.cuenta) });
   });

@@ -1,4 +1,4 @@
-import { Download, Loader2, Send, Sparkles, Trash2 } from 'lucide-react';
+import { BookOpen, Download, Loader2, Send, Sparkles, Trash2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import TextoIA from '../components/TextoIA';
 import { Aviso, Boton, Encabezado, Tabla, Tarjeta, Td } from '../components/ui';
@@ -10,9 +10,10 @@ const SUGERENCIAS = [
   '¿Cuántas solicitudes de vacaciones están pendientes y cuánto llevan esperando?',
   'Distribución de empleados activos por departamento y sexo',
   '¿Cuál es el tiempo promedio de respuesta de las solicitudes por tipo?',
+  '¿Qué dice el reglamento sobre las tardanzas y cómo se justifican?',
 ];
 
-interface Respuesta { pregunta: string; respuesta: string; bloques: any[]; resultados: any[] }
+interface Respuesta { pregunta: string; respuesta: string; bloques: any[]; resultados: any[]; fuentes?: string[] }
 const etiqueta = (c: string) => c.replace(/_/g, ' ').replace(/^./, (x) => x.toUpperCase());
 
 function Bloque({ b, r }: { b: any; r: any }) {
@@ -85,7 +86,7 @@ export default function ConsultaIA() {
 
   return (
     <>
-      <Encabezado titulo="Consulta con IA" descripcion="Pregunta en lenguaje natural sobre empleados, marcaciones y solicitudes. Solo verás datos de tu alcance."
+      <Encabezado titulo="Consulta con IA" descripcion="Pregunta en lenguaje natural sobre empleados, marcaciones y solicitudes, o sobre las políticas de la base de conocimiento. Solo verás datos de tu alcance."
         acciones={historial.length > 0 && <Boton variante="secundario" onClick={() => setHistorial([])}><Trash2 className="size-4" />Limpiar</Boton>} />
       <Tarjeta>
         <form onSubmit={preguntar} className="flex gap-2">
@@ -102,7 +103,7 @@ export default function ConsultaIA() {
             {SUGERENCIAS.map((s) => <button key={s} onClick={() => preguntar(undefined, s)} disabled={cargando} className="rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-700 hover:border-blue-400 hover:bg-blue-50">{s}</button>)}
           </div>
         )}
-        {cargando && <p className="mt-4 flex items-center gap-2 text-sm text-slate-500"><Loader2 className="size-4 animate-spin" />Analizando los datos…</p>}
+        {cargando && <p className="mt-4 flex items-center gap-2 text-sm text-slate-500"><Loader2 className="size-4 animate-spin" />Analizando los datos y las políticas…</p>}
         {error && <div className="mt-4"><Aviso>{error}</Aviso></div>}
       </Tarjeta>
       <div className="mt-6 space-y-6">
@@ -112,6 +113,12 @@ export default function ConsultaIA() {
               <Boton key={r.id} tam="sm" variante="fantasma" onClick={() => aCsv(r)}><Download className="size-3.5" />CSV {h.resultados.length > 1 ? r.id : ''}</Boton>))}>
             <div className="space-y-5 text-sm text-slate-800">
               <TextoIA texto={h.respuesta} />
+              {!!h.fuentes?.length && (
+                <p className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+                  <BookOpen className="size-3.5" />Según la base de conocimiento:
+                  {h.fuentes.map((f) => <span key={f} className="rounded-full bg-slate-100 px-2 py-0.5 font-medium text-slate-700">{f}</span>)}
+                </p>
+              )}
               <div className="grid gap-4 md:grid-cols-2">
                 {h.bloques.map((b, j) => (
                   <div key={j} className={b.tipo === 'tabla' ? 'md:col-span-2' : ''}><Bloque b={b} r={h.resultados.find((r) => r.id === b.consulta)} /></div>
