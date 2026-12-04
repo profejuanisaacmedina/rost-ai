@@ -1,0 +1,29 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "rost-ai",
+  "main": "worker/index.js",
+  "compatibility_date": "2025-10-01",
+  "assets": { "not_found_handling": "single-page-application", "run_worker_first": ["/api/*"] },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "rost-ai-db",
+      // Reemplaza con el id que te da: npx wrangler d1 create rost-ai-db
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // Fotos de las marcaciones (privadas: solo RRHH las ve a través de la API)
+  "r2_buckets": [{ "binding": "FOTOS", "bucket_name": "rost-ai-fotos" }],
+  "vars": {
+    "MATCH_THRESHOLD": "0.72",   // similitud coseno mínima rostro (de frente) vs. registro
+    "MATCH_MARGIN": "0.06",      // ventaja mínima sobre el parecido con cualquier otro empleado
+    "CONTINUITY_MIN": "0.50",    // similitud mínima de cada posición vs. el frente de la sesión
+    "SESSION_MIN": "0.80",       // similitud mínima entre el frente inicial y el final (y entre muestras del registro)
+    "ANTISPOOF_MIN": "0.40",     // puntaje mínimo "rostro real" (no foto/pantalla)
+    "LIVENESS_MIN": "0.40",      // puntaje mínimo "persona viva"
+    "SEDE_LAT": "",              // opcional: geocerca (ej. 8.9824)
+    "SEDE_LNG": "",              // opcional: geocerca (ej. -79.5199)
+    "SEDE_RADIO_M": "300"
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "name": "@rost-ai/api",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --env-file=../../.env src/index.ts",
+    "start": "tsx --env-file=../../.env src/index.ts",
+    "migrar": "tsx --env-file=../../.env src/scripts/migrar.ts",
+    "semilla": "tsx --env-file=../../.env src/scripts/semilla.ts",
+    "semilla:prueba": "tsx --env-file=../../.env src/scripts/empleados-prueba.ts",
+    "restablecer": "tsx --env-file=../../.env src/scripts/restablecer.ts",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.11",
+    "@node-rs/argon2": "^2.2.2",
+    "aws4fetch": "^1.0.20",
+    "docxtemplater": "^3.71.1",
+    "exceljs": "^4.4.0",
+    "hono": "^4.13.20",
+    "libphonenumber-js": "^1.13.17",
+    "nodemailer": "^10.6.1",
+    "pg": "^8.23.1",
+    "pizzip": "^3.3.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "@types/nodemailer": "^8.0.2",
+    "@types/pg": "^8.23.1",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}

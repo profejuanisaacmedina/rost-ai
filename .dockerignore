@@ -1,0 +1,14 @@
+# Contexto de la imagen de la API: solo apps/api, db y los package.json
+**/node_modules
+**/.env
+**/.env.*
+.git
+storage
+legacy
+docs
+deploy
+services
+scripts
+apps/web/*
+!apps/web/package.json
+**/__pycache__

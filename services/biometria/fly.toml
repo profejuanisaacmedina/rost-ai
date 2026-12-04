@@ -1,0 +1,22 @@
+# Fly.io · Biometría de Rost-AI. Desplegar desde services/biometria: fly deploy
+# Secreto: fly secrets set BIOMETRIA_TOKEN=...   (el mismo que en rost-api)
+# Sin [http_service] ni IP pública: solo la API la alcanza por http://rost-bio.internal:8790
+app = "rost-bio"
+primary_region = "iad"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[checks]
+  [checks.salud]
+    type = "http"
+    port = 8790
+    path = "/salud"
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "30s"
+
+[[vm]]
+  memory = "512mb"
+  cpu_kind = "shared"
+  cpus = 1

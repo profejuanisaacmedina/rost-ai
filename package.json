@@ -1,0 +1,20 @@
+{
+  "name": "rost-ai",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Rost-AI - Plataforma de Recursos Humanos con asistencia biométrica",
+  "workspaces": ["apps/api", "apps/web"],
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:api": "npm run dev -w apps/api",
+    "dev:web": "npm run dev -w apps/web",
+    "dev:bio": "node scripts/biometria.mjs",
+    "db:migrar": "npm run migrar -w apps/api",
+    "semilla:prueba": "npm run semilla:prueba -w apps/api --",
+    "db:semilla": "npm run semilla -w apps/api",
+    "cuenta:restablecer": "npm run restablecer -w apps/api --",
+    "bio:instalar": "node scripts/biometria.mjs --instalar",
+    "build": "npm run build -w apps/web",
+    "check": "npm run check -w apps/api && npm run check -w apps/web"
+  }
+}

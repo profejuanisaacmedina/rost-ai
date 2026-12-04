@@ -1,0 +1,17 @@
+# Cloudflare Worker · web de Rost-AI en rost.mytics-ai.com
+# Publicar: npm run build (en la raíz) → cd deploy/cloudflare → npx wrangler deploy
+# Secreto (una vez): npx wrangler secret put PROXY_SECRETO
+name = "rost-web"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+routes = [{ pattern = "rost.mytics-ai.com", custom_domain = true }]
+
+[assets]
+  directory = "../../apps/web/dist"
+  binding = "ASSETS"
+  not_found_handling = "single-page-application"
+  # /api/* siempre pasa por el Worker (nunca se busca como archivo)
+  run_worker_first = ["/api/*"]
+
+[vars]
+  API_ORIGEN = "https://rost-api.fly.dev"

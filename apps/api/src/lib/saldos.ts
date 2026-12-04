@@ -1,0 +1,76 @@
+// Saldos del empleado: vacaciones, tiempo compensatorio e incapacidad.
+// Los parámetros legales son configurables por empresa (empresas.config) y DEBEN validarse
+// con un abogado laboral: valores iniciales según el Código de Trabajo de Panamá.
+import { una, type Tx } from './db.js';
+
+export interface Parametros {
+  vacaciones_dias: number;          // días de vacaciones...
+  vacaciones_meses: number;         // ...por cada N meses trabajados (Panamá: 30 por cada 11; otros países: p. ej. 15 por cada 12)
+  incapacidad_dias_anuales: number; // licencia por enfermedad: días por año calendario; se reinician cada año (Panamá: 18)
+  gravidez_prenatal_semanas: number;   // incapacidad por gravidez antes del parto
+  gravidez_posnatal_semanas: number;   // y después del parto (Panamá: 6 + 8 = 14 semanas)
+  paternidad_dias: number;             // licencia o incapacidad por paternidad
+  paternidad_base_legal: string;
+  fuero_maternidad_meses: number;   // duración del fuero de maternidad tras el reintegro
+  fuero_paternidad_meses: number;   // 0 = sin fuero
+  fuero_sindical_meses: number;
+}
+export const PREDETERMINADOS: Parametros = {
+  vacaciones_dias: 30, vacaciones_meses: 11, incapacidad_dias_anuales: 18,
+  gravidez_prenatal_semanas: 6, gravidez_posnatal_semanas: 8, paternidad_dias: 3, paternidad_base_legal: 'Ley 27 de 2017 (validar si hay una ley más reciente)',
+  fuero_maternidad_meses: 12, fuero_paternidad_meses: 0, fuero_sindical_meses: 12,
+};
+
+export async function parametros(tx: Tx, empresaId: string): Promise<Parametros> {
+  const e = await una<{ config: Partial<Parametros> }>(tx, 'select config from empresas where id = $1', [empresaId]);
+  return { ...PREDETERMINADOS, ...(e?.config ?? {}) };
+}
+
+const r2 = (x: number) => Math.round(x * 100) / 100;
+
+export async function calcularSaldos(tx: Tx, empresaId: string, empleadoId: string) {
+  const p = await parametros(tx, empresaId);
+  const s = await una<Record<string, number | string | null>>(tx, `
+    select e.fecha_ingreso,
+      case when e.fecha_ingreso is null then 0
+           else extract(year from age(current_date, e.fecha_ingreso))::int * 12 + extract(month from age(current_date, e.fecha_ingreso))::int end as meses,
+      coalesce((select sum(cantidad) from saldo_movimientos m where m.empleado_id = e.id and concepto = 'vacaciones' and cantidad < 0), 0) as vac_usadas,
+      coalesce((select sum(cantidad) from saldo_movimientos m where m.empleado_id = e.id and concepto = 'vacaciones' and origen = 'ajuste' and cantidad > 0), 0) as vac_ajustes,
+      coalesce((select sum(cantidad) from saldo_movimientos m where m.empleado_id = e.id and concepto = 'compensatorio' and cantidad > 0), 0) as comp_realizado,
+      coalesce((select sum(cantidad) from saldo_movimientos m where m.empleado_id = e.id and concepto = 'compensatorio' and cantidad < 0), 0) as comp_utilizado,
+      coalesce((select sum(s.cantidad) from solicitudes s join procesos p on p.id = s.proceso_id
+                 where s.empleado_id = e.id and p.codigo = 'comp_por_realizar' and s.estado = 'aprobada'
+                   and coalesce(s.fecha_fin, s.fecha_inicio) >= current_date), 0) as comp_por_realizar,
+      coalesce((select sum(cantidad) from saldo_movimientos m where m.empleado_id = e.id and concepto = 'incapacidad'
+                 and date_trunc('year', m.fecha) = date_trunc('year', current_date)), 0) as inc_movimientos
+    from empleados e where e.id = $1`, [empleadoId]);
+  const n = (k: string) => Number(s?.[k] ?? 0);
+  const acumuladas = r2((n('meses') * p.vacaciones_dias) / p.vacaciones_meses);
+  const vacUsadas = -n('vac_usadas');
+  // Licencia por enfermedad: días del año calendario en curso; no se acumulan (se reinician el 1 de enero).
+  // Los usos restan y los ajustes manuales de RRHH suman o restan dentro del mismo año.
+  const incMov = n('inc_movimientos');
+  return {
+    parametros: p,
+    fecha_ingreso: s?.fecha_ingreso ?? null,
+    vacaciones: {
+      unidad: 'días', meses_trabajados: n('meses'), acumuladas, ajustes: n('vac_ajustes'), usadas: vacUsadas,
+      disponibles: r2(acumuladas + n('vac_ajustes') - vacUsadas),
+    },
+    compensatorio: {
+      unidad: 'horas', por_realizar: n('comp_por_realizar'), realizado: n('comp_realizado'), utilizado: -n('comp_utilizado'),
+      disponible: r2(n('comp_realizado') + n('comp_utilizado')),
+    },
+    incapacidad: {
+      unidad: 'días', anual: p.incapacidad_dias_anuales, anio: new Date().getFullYear(),
+      movimientos_anio: incMov, disponibles: r2(p.incapacidad_dias_anuales + incMov),
+    },
+  };
+}
+
+export type Saldos = Awaited<ReturnType<typeof calcularSaldos>>;
+
+/** Saldo disponible de un concepto (para validar solicitudes que restan). */
+export function disponible(s: Saldos, concepto: 'vacaciones' | 'compensatorio' | 'incapacidad'): number {
+  return concepto === 'vacaciones' ? s.vacaciones.disponibles : concepto === 'compensatorio' ? s.compensatorio.disponible : s.incapacidad.disponibles;
+}

@@ -1,0 +1,15 @@
+node_modules
+dist
+.env
+storage/*
+!storage/.gitkeep
+services/biometria/.venv
+services/biometria/modelos
+__pycache__
+legacy/demo-cloudflare/.wrangler
+legacy/demo-cloudflare/.dev.vars
+legacy/demo-cloudflare/dist
+apps/web/public/ocr
+apps/web/public/zxing
+deploy/cloudflare/.dev.vars
+deploy/cloudflare/.wrangler
