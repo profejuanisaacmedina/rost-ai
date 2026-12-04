@@ -1,5 +1,5 @@
 export class ErrorApi extends Error {
-  constructor(public status: number, mensaje: string) { super(mensaje); }
+  constructor(public status: number, mensaje: string, public datos?: Record<string, unknown>) { super(mensaje); }
 }
 
 async function llamar<T>(metodo: string, ruta: string, datos?: unknown): Promise<T> {
@@ -15,7 +15,7 @@ async function llamar<T>(metodo: string, ruta: string, datos?: unknown): Promise
   if (!r.ok) {
     const msg = (j as { error?: string })?.error || `Error ${r.status}`;
     if (r.status === 401 && !ruta.startsWith('/auth/')) window.dispatchEvent(new CustomEvent('rostai:sesion-terminada'));
-    throw new ErrorApi(r.status, msg);
+    throw new ErrorApi(r.status, msg, (j ?? undefined) as Record<string, unknown> | undefined);
   }
   return j as T;
 }

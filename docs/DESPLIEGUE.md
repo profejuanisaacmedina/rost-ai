@@ -58,7 +58,7 @@ Luego corro todas las pruebas de nuevo, con R2 simulado y una base con SSL.
 3. Crear un *API Token* de R2 con permiso "Object Read & Write" **solo para ese bucket**. Guardar el Access Key ID, el Secret Access Key y el Account ID.
 
 ### 3.3 Fly.io
-1. Crear la cuenta (plan Free; probablemente pida tarjeta) e instalar `flyctl`.
+1. Crear la cuenta e instalar `flyctl`. **Agregar una tarjeta** en https://fly.io/trial: sin tarjeta la cuenta queda en prueba y Fly apaga cada máquina a los 5 minutos.
 2. `fly auth login`.
 
 ## 4. Puesta en marcha por fases (base de datos vacía)
@@ -91,7 +91,7 @@ Para repetirlas en local: `wrangler dev` sirve por `http`, y la cookie de sesió
 
 Secretos de `rost-api` (`fly secrets set`). `NODE_ENV`, `APP_URL`, `BIOMETRIA_URL`, `R2_BUCKET` y `DB_POOL` ya van en `fly.toml`.
 
-Para `DATABASE_CA`: `fly secrets set DATABASE_CA="$(base64 -w0 prod-ca-2021.crt)"` (el certificado que descargas de Supabase).
+Para `DATABASE_CA` (el certificado que descargas de Supabase): en Git Bash, `fly secrets set DATABASE_CA="$(base64 -w0 prod-ca-2021.crt)"`; en PowerShell, `fly secrets set "DATABASE_CA=$([Convert]::ToBase64String([IO.File]::ReadAllBytes('prod-ca-2021.crt')))"` (con comillas, o PowerShell lo parte en dos y el secreto queda vacío).
 
 | Variable | Valor |
 |---|---|

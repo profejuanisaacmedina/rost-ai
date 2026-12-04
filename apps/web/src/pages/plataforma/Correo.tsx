@@ -1,4 +1,4 @@
-import { Mail, Send, Zap } from 'lucide-react';
+import { Mail, Send, ShieldCheck, Zap } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Aviso, Boton, Campo, Cargando, Casilla, cn, Encabezado, Entrada, Tarjeta } from '../../components/ui';
 import { api } from '../../lib/api';
@@ -11,18 +11,20 @@ type Proveedor = 'resend' | 'gmail';
 export default function Correo() {
   const { yo } = useSesion();
   const [d, setD] = useState<{ proveedor: Proveedor; usuario: string; remitente: string; activo: boolean; tiene_clave: boolean; actualizado?: string } | null>(null);
+  const [df, setDf] = useState<{ doble_factor: boolean; probado: string | null }>({ doble_factor: false, probado: null });
+  const [cambiandoDf, setCambiandoDf] = useState(false);
   const [original, setOriginal] = useState<Proveedor | null>(null);
   const [clave, setClave] = useState('');
   const [para, setPara] = useState(yo?.email ?? '');
   const [msg, setMsg] = useState<{ tipo: 'exito' | 'error' | 'info'; texto: string } | null>(null);
   const [probando, setProbando] = useState(false);
 
-  useEffect(() => {
-    api.get('/plataforma/correo').then((r) => {
-      setOriginal(r?.proveedor ?? null);
-      setD(r ? { ...r, usuario: r.usuario ?? '' } : { proveedor: 'gmail', usuario: '', remitente: '', activo: true, tiene_clave: false });
-    });
-  }, []);
+  const cargar = () => api.get('/plataforma/correo').then((r) => {
+    setOriginal(r?.proveedor ?? null);
+    setD(r ? { ...r, usuario: r.usuario ?? '' } : { proveedor: 'gmail', usuario: '', remitente: '', activo: true, tiene_clave: false });
+    setDf({ doble_factor: !!r?.doble_factor, probado: r?.probado ?? null });
+  });
+  useEffect(() => { cargar(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (!d) return <Cargando />;
   const cambiaProveedor = original !== d.proveedor;
   const claveGuardada = d.tiene_clave && !cambiaProveedor;
@@ -31,16 +33,29 @@ export default function Correo() {
     e.preventDefault(); setMsg(null);
     const remitente = d!.proveedor === 'gmail' && !d!.remitente.trim() ? `Rost-AI <${d!.usuario.trim()}>` : d!.remitente;
     try {
-      await api.put('/plataforma/correo', { proveedor: d!.proveedor, usuario: d!.usuario || null, clave: clave || undefined, remitente, activo: d!.activo });
-      setClave(''); setOriginal(d!.proveedor); setD({ ...d!, remitente, tiene_clave: true });
-      setMsg({ tipo: 'exito', texto: 'Configuración guardada. Envía un correo de prueba para confirmarla.' });
+      const r = await api.put('/plataforma/correo', { proveedor: d!.proveedor, usuario: d!.usuario || null, clave: clave || undefined, remitente, activo: d!.activo });
+      setClave(''); await cargar();
+      setMsg({ tipo: 'exito', texto: r.doble_factor_apagado
+        ? 'Configuración guardada. El doble factor se apagó: envía un correo de prueba y vuelve a encenderlo.'
+        : 'Configuración guardada. Envía un correo de prueba para confirmarla.' });
     } catch (err) { setMsg({ tipo: 'error', texto: (err as Error).message }); }
   }
   async function probar() {
     setProbando(true); setMsg(null);
     const r = await api.post('/plataforma/correo/probar', { para }).catch((e) => ({ ok: false, mensaje: e.message }));
     setMsg(r.ok ? { tipo: 'exito', texto: `Correo de prueba enviado a ${para}. Revisa la bandeja (y la carpeta de spam).` } : { tipo: 'error', texto: r.mensaje });
+    if (r.ok) setDf((x) => ({ ...x, probado: new Date().toISOString() }));
     setProbando(false);
+  }
+  async function cambiarDobleFactor(activo: boolean) {
+    if (!activo && !confirm('¿Apagar el doble factor? Los administradores entrarán solo con su contraseña.')) return;
+    setCambiandoDf(true); setMsg(null);
+    try {
+      await api.put('/plataforma/correo/doble-factor', { activo });
+      setDf((x) => ({ ...x, doble_factor: activo }));
+      setMsg({ tipo: 'exito', texto: activo ? 'Doble factor encendido: los administradores recibirán un código por correo al entrar.' : 'Doble factor apagado.' });
+    } catch (err) { setMsg({ tipo: 'error', texto: (err as Error).message }); }
+    finally { setCambiandoDf(false); }
   }
   const opcion = (p: Proveedor, titulo: string, texto: string, I: typeof Mail) => (
     <button type="button" onClick={() => setD({ ...d, proveedor: p })}
@@ -100,7 +115,31 @@ export default function Correo() {
           <div className="space-y-3">
             <Campo etiqueta="Enviar a"><Entrada type="email" value={para} onChange={(e) => setPara(e.target.value)} /></Campo>
             <Boton variante="secundario" cargando={probando} onClick={probar} disabled={!para || !d.tiene_clave}><Send className="size-4" />Enviar correo de prueba</Boton>
+            {df.probado && <p className="text-xs text-slate-500">Última prueba correcta: {fechaHora(df.probado)}</p>}
           </div>
+        </Tarjeta>
+        <Tarjeta titulo={<span className="inline-flex items-center gap-2"><ShieldCheck className="size-5 text-blue-700" />Doble factor para administradores</span>} className="lg:col-span-2">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-1 text-sm text-slate-600">
+              <p>
+                El superadministrador y los administradores de cada empresa, además de su contraseña, escriben un código de 6 dígitos que llega a su correo
+                (vence en 10 minutos). Pueden recordar su equipo por 30 días. Entrar con el rostro no pide código.
+              </p>
+              <p className="text-xs text-slate-500">
+                Se enciende solo después de una prueba de envío correcta, y se apaga solo si cambias la configuración del correo.
+                Si el correo deja de funcionar, apágalo desde la terminal del servidor: <code>tsx src/scripts/doble-factor.ts apagar</code>.
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-3">
+              <span className={cn('rounded-full px-2.5 py-1 text-xs font-semibold', df.doble_factor ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600')}>
+                {df.doble_factor ? 'Encendido' : 'Apagado'}
+              </span>
+              {df.doble_factor
+                ? <Boton variante="secundario" cargando={cambiandoDf} onClick={() => cambiarDobleFactor(false)}>Apagar</Boton>
+                : <Boton cargando={cambiandoDf} onClick={() => cambiarDobleFactor(true)} disabled={!df.probado || !d.activo}>Encender</Boton>}
+            </div>
+          </div>
+          {!df.doble_factor && !df.probado && <p className="mt-3 text-xs text-amber-700">Para encenderlo, primero guarda la configuración y envía un correo de prueba.</p>}
         </Tarjeta>
       </div>
       {msg && <div className="mt-4"><Aviso tipo={msg.tipo}>{msg.texto}</Aviso></div>}

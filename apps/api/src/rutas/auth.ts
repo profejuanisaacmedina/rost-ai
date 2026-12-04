@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { auditar, cerrarSesion, crearSesion, hashClave, ipDe, permisosDe, requiereSesion, validarClaveNueva, verificarClave, type Vars } from '../lib/auth.js';
 import { sha256, tokenAleatorio } from '../lib/cifrado.js';
 import { avisar, correoConfigurado, URL_APP } from '../lib/correo.js';
+import { CODIGO_INTENTOS, codigoIgual, equipoConfiable, exigeCodigo, iniciarDesafio, recordarEquipo, reenviarCodigo } from '../lib/dobleFactor.js';
 import { comoSistema, conEmpresa, una } from '../lib/db.js';
 import { cuerpo, error } from '../lib/http.js';
 import { evaluarSecuencia, pasosAleatorios, verificarIdentidad, type Paso } from '../lib/biometria.js';
@@ -18,8 +19,8 @@ const BLOQUEO_MIN = 15;
 auth.post('/entrar', async (c) => {
   const { email, clave } = await cuerpo(c, z.object({ email: z.string().trim().toLowerCase().max(200), clave: z.string().max(200) }));
   const resultado = await comoSistema(async (tx) => {
-    const u = await una<{ id: string; empresa_id: string | null; hash: string | null; activo: boolean; bloqueado_hasta: Date | null; empresa_activa: boolean | null }>(tx, `
-      select u.id, u.empresa_id, u.hash, u.activo, u.bloqueado_hasta, e.activo as empresa_activa
+    const u = await una<{ id: string; empresa_id: string | null; email: string; nombre: string; rol: string; hash: string | null; activo: boolean; bloqueado_hasta: Date | null; empresa_activa: boolean | null }>(tx, `
+      select u.id, u.empresa_id, u.email, u.nombre, u.rol, u.hash, u.activo, u.bloqueado_hasta, e.activo as empresa_activa
         from usuarios u left join empresas e on e.id = u.empresa_id where u.email = $1`, [email]);
     if (u?.bloqueado_hasta && u.bloqueado_hasta > new Date()) {
       return { error: `Cuenta bloqueada por intentos fallidos. Intenta de nuevo en ${Math.ceil((u.bloqueado_hasta.getTime() - Date.now()) / 60000)} min.` };
@@ -33,11 +34,60 @@ auth.post('/entrar', async (c) => {
       }
       return { error: 'Correo o contraseña incorrectos.' };
     }
+    // Administradores: además de la contraseña, un código enviado al correo (salvo en un equipo recordado)
+    if (await exigeCodigo(tx, u!.rol)) {
+      if (!(await equipoConfiable(c, tx, u!.id))) {
+        const d = await iniciarDesafio(c, tx, u!);
+        await auditar(tx, c, { id: u!.id, empresa_id: u!.empresa_id }, 'codigo_enviado', 'usuario', u!.id);
+        return { desafio: d };
+      }
+    }
     await crearSesion(c, tx, u!.id, 'clave');
     await auditar(tx, c, { id: u!.id, empresa_id: u!.empresa_id }, 'login', 'usuario', u!.id, { metodo: 'clave' });
     return { ok: true };
   });
   if ('error' in resultado) throw error(401, resultado.error!);
+  if ('desafio' in resultado) return c.json(resultado.desafio);
+  return c.json({ ok: true });
+});
+
+// Segundo paso de los administradores: el código que llegó al correo
+auth.post('/codigo', async (c) => {
+  const { desafio, codigo, recordar } = await cuerpo(c, z.object({
+    desafio: z.string().min(20).max(200), codigo: z.string().trim().regex(/^\d{6}$/, 'El código tiene 6 dígitos.'), recordar: z.boolean().default(false),
+  }));
+  const r = await comoSistema(async (tx): Promise<{ ok: true } | { error: string; reiniciar?: boolean }> => {
+    const f = await una<{ id: string; usuario_id: string; empresa_id: string | null; codigo_hmac: Buffer; intentos: number; valido: boolean; bloqueado_hasta: Date | null }>(tx, `
+      select ca.id, ca.usuario_id, u.empresa_id, ca.codigo_hmac, ca.intentos, u.bloqueado_hasta,
+             (not ca.usado and ca.expira > now() and u.activo and (u.empresa_id is null or e.activo)) as valido
+        from codigos_acceso ca join usuarios u on u.id = ca.usuario_id left join empresas e on e.id = u.empresa_id
+       where ca.desafio_hash = $1 for update of ca`, [sha256(desafio)]);
+    if (!f || !f.valido) return { error: 'El código venció o ya no es válido. Vuelve a escribir tu contraseña.', reiniciar: true };
+    if (f.bloqueado_hasta && f.bloqueado_hasta > new Date()) return { error: 'Cuenta bloqueada por intentos fallidos. Intenta más tarde.', reiniciar: true };
+    const quien = { id: f.usuario_id, empresa_id: f.empresa_id };
+    if (!codigoIgual(f.codigo_hmac, f.id, codigo)) {
+      const intentos = f.intentos + 1;
+      await tx.query('update codigos_acceso set intentos = $2, usado = $3 where id = $1', [f.id, intentos, intentos >= CODIGO_INTENTOS]);
+      await tx.query(`update usuarios set intentos_fallidos = intentos_fallidos + 1,
+        bloqueado_hasta = case when intentos_fallidos + 1 >= $2 then now() + make_interval(mins => $3) end where id = $1`, [f.usuario_id, MAX_FALLOS, BLOQUEO_MIN]);
+      await auditar(tx, c, quien, 'codigo_fallido', 'usuario', f.usuario_id);
+      if (intentos >= CODIGO_INTENTOS) return { error: 'Demasiados intentos con este código. Vuelve a escribir tu contraseña.', reiniciar: true };
+      const quedan = CODIGO_INTENTOS - intentos;
+      return { error: `Código incorrecto. Te ${quedan === 1 ? 'queda 1 intento' : `quedan ${quedan} intentos`}.` };
+    }
+    await tx.query('update codigos_acceso set usado = true where id = $1', [f.id]);
+    await crearSesion(c, tx, f.usuario_id, 'clave');
+    if (recordar) await recordarEquipo(c, tx, f.usuario_id);
+    await auditar(tx, c, quien, 'login', 'usuario', f.usuario_id, { metodo: 'clave', doble_factor: true, recordar_equipo: recordar });
+    return { ok: true };
+  });
+  if ('error' in r) return c.json(r, 401);
+  return c.json({ ok: true });
+});
+
+auth.post('/codigo/reenviar', async (c) => {
+  const { desafio } = await cuerpo(c, z.object({ desafio: z.string().min(20).max(200) }));
+  await comoSistema((tx) => reenviarCodigo(tx, desafio));
   return c.json({ ok: true });
 });
 

@@ -167,7 +167,7 @@ plataforma.post('/ia/:id/probar', async (c) => {
 // ================================================================== Correo saliente (Resend o Gmail)
 plataforma.get('/correo', async (c) => {
   const f = await comoSistema((tx) => una<Record<string, unknown>>(tx,
-    'select proveedor, usuario, remitente, activo, clave_cifrada is not null as tiene_clave, actualizado from config_correo where id = 1'));
+    'select proveedor, usuario, remitente, activo, clave_cifrada is not null as tiene_clave, actualizado, doble_factor, probado from config_correo where id = 1'));
   return c.json(f ?? null);
 });
 
@@ -181,8 +181,9 @@ plataforma.put('/correo', async (c) => {
     activo: z.boolean(),
   }).refine((x) => x.proveedor !== 'gmail' || (!!x.usuario && x.usuario.includes('@')), { message: 'Indica la cuenta de Gmail.' })
     .refine((x) => x.proveedor !== 'resend' || !x.clave || x.clave.trim().startsWith('re_'), { message: 'La API key de Resend empieza con "re_".' }));
-  await comoSistema(async (tx) => {
-    const antes = await una<{ proveedor: string }>(tx, 'select proveedor from config_correo where id = 1');
+  const apagado = await comoSistema(async (tx) => {
+    const antes = await una<{ proveedor: string; usuario: string | null; remitente: string; activo: boolean; doble_factor: boolean }>(tx,
+      'select proveedor, usuario, remitente, activo, doble_factor from config_correo where id = 1');
     // Al cambiar de proveedor hay que escribir la clave nueva
     if (!d.clave && (!antes || antes.proveedor !== d.proveedor)) {
       throw error(400, d.proveedor === 'resend' ? 'Escribe la API key de Resend.' : 'Escribe la contraseña de aplicación de Gmail.');
@@ -194,9 +195,14 @@ plataforma.put('/correo', async (c) => {
         usuario = excluded.usuario, clave_cifrada = coalesce(excluded.clave_cifrada, config_correo.clave_cifrada), remitente = excluded.remitente,
         activo = excluded.activo, actualizado = now()`,
       [d.proveedor, host, puerto, d.proveedor === 'gmail' ? d.usuario : null, d.clave ? cifrar(d.clave.trim()) : null, d.remitente, d.activo]);
-    await auditar(tx, c, u, 'editar', 'config_correo', '1', { proveedor: d.proveedor, usuario: d.usuario });
+    // Si cambia cómo se envía, hay que volver a probarlo; mientras tanto el doble factor se apaga (nadie queda sin poder entrar)
+    const cambio = !antes || !!d.clave || antes.proveedor !== d.proveedor || (antes.usuario ?? null) !== (d.proveedor === 'gmail' ? d.usuario : null)
+      || antes.remitente !== d.remitente || !d.activo;
+    if (cambio) await tx.query('update config_correo set probado = null, doble_factor = false where id = 1');
+    await auditar(tx, c, u, 'editar', 'config_correo', '1', { proveedor: d.proveedor, usuario: d.usuario, doble_factor_apagado: cambio && !!antes?.doble_factor });
+    return cambio && !!antes?.doble_factor;
   });
-  return c.json({ ok: true });
+  return c.json({ ok: true, doble_factor_apagado: apagado });
 });
 
 plataforma.post('/correo/probar', async (c) => {
@@ -204,10 +210,24 @@ plataforma.post('/correo/probar', async (c) => {
   try {
     await enviarCorreo({ para, asunto: 'Prueba de correo de Rost-AI', titulo: 'El correo funciona',
       parrafos: ['Este es un mensaje de prueba. Si lo recibiste, Rost-AI ya puede enviar contraseñas, recuperaciones y avisos.'] });
+    await comoSistema((tx) => tx.query('update config_correo set probado = now() where id = 1'));
     return c.json({ ok: true });
   } catch (e) {
     return c.json({ ok: false, mensaje: (e as Error).message.slice(0, 400) });
   }
+});
+
+// Doble factor de los administradores: solo se enciende si el correo pasó una prueba de envío
+plataforma.put('/correo/doble-factor', async (c) => {
+  const u = c.get('usuario');
+  const { activo } = await cuerpo(c, z.object({ activo: z.boolean() }));
+  await comoSistema(async (tx) => {
+    const f = await una<{ activo: boolean; probado: string | null }>(tx, 'select activo, probado from config_correo where id = 1');
+    if (activo && (!f?.activo || !f.probado)) throw error(400, 'Primero guarda la configuración del correo y envía un correo de prueba con éxito.');
+    await tx.query('update config_correo set doble_factor = $1 where id = 1', [activo]);
+    await auditar(tx, c, u, 'editar', 'config_correo', '1', { doble_factor: activo });
+  });
+  return c.json({ ok: true });
 });
 
 // ================================================================== Logo de la empresa

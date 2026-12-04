@@ -10,6 +10,7 @@
     "semilla": "tsx --env-file=../../.env src/scripts/semilla.ts",
     "semilla:prueba": "tsx --env-file=../../.env src/scripts/empleados-prueba.ts",
     "restablecer": "tsx --env-file=../../.env src/scripts/restablecer.ts",
+    "doble-factor": "tsx --env-file=../../.env src/scripts/doble-factor.ts",
     "check": "tsc --noEmit"
   },
   "dependencies": {

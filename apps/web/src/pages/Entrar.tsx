@@ -1,9 +1,9 @@
-import { ArrowLeft, CheckCircle2, Clock, Coffee, Loader2, LogIn, LogOut, ScanFace, Utensils } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Clock, Coffee, Loader2, LogIn, LogOut, MailCheck, ScanFace, Utensils } from 'lucide-react';
 import { useEffect, useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from 'react';
 import type { Human } from '@vladmandic/human';
 import CapturaFacial, { type Capturas } from '../components/CapturaFacial';
 import { cn } from '../components/ui';
-import { api, ubicacion } from '../lib/api';
+import { api, ErrorApi, ubicacion } from '../lib/api';
 import { hora12 } from '../lib/formato';
 import { cargarMotor, type Paso } from '../lib/rostro';
 import { useSesion } from '../lib/sesion';
@@ -84,13 +84,18 @@ function ConClave({ ir }: { ir: (v: Vista) => void }) {
   const [clave, setClave] = useState('');
   const [error, setError] = useState('');
   const [enviando, setEnviando] = useState(false);
+  const [desafio, setDesafio] = useState<Desafio | null>(null);
   async function enviar(e: FormEvent) {
     e.preventDefault();
     setEnviando(true); setError('');
-    try { await api.post('/auth/entrar', { email, clave }); await recargar(); }
+    try {
+      const r = await api.post('/auth/entrar', { email, clave });
+      if (r.doble_factor) { setDesafio(r); setClave(''); } else await recargar();
+    }
     catch (err) { setError((err as Error).message); }
     finally { setEnviando(false); }
   }
+  if (desafio) return <CodigoCorreo desafio={desafio} volver={(m) => { setDesafio(null); setError(m ?? ''); }} />;
   return (
     <form onSubmit={enviar}>
       <h2 className="text-4xl font-bold tracking-tight text-slate-900">¡Bienvenido de nuevo!</h2>
@@ -110,6 +115,67 @@ function ConClave({ ir }: { ir: (v: Vista) => void }) {
       </div>
       <p className="mt-6 text-center text-sm text-slate-500">
         ¿Olvidaste tu contraseña? <button type="button" onClick={() => ir('olvide')} className="font-semibold text-slate-900 underline underline-offset-2">Clic aquí</button>
+      </p>
+    </form>
+  );
+}
+
+type Desafio = { desafio: string; correo: string; minutos: number };
+
+/** Segundo paso de los administradores: el código de 6 dígitos que llegó al correo. */
+function CodigoCorreo({ desafio, volver }: { desafio: Desafio; volver: (mensaje?: string) => void }) {
+  const { recargar } = useSesion();
+  const [codigo, setCodigo] = useState('');
+  const [recordar, setRecordar] = useState(false);
+  const [error, setError] = useState('');
+  const [aviso, setAviso] = useState('');
+  const [enviando, setEnviando] = useState(false);
+  const [reenviando, setReenviando] = useState(false);
+  async function enviar(e: FormEvent) {
+    e.preventDefault();
+    setEnviando(true); setError(''); setAviso('');
+    try { await api.post('/auth/codigo', { desafio: desafio.desafio, codigo, recordar }); await recargar(); }
+    catch (err) {
+      // Código vencido, usado o con demasiados intentos: se vuelve a la contraseña
+      if (err instanceof ErrorApi && err.datos?.reiniciar) return volver(err.message);
+      setError((err as Error).message); setCodigo('');
+    }
+    finally { setEnviando(false); }
+  }
+  async function reenviar() {
+    setReenviando(true); setError(''); setAviso('');
+    try { await api.post('/auth/codigo/reenviar', { desafio: desafio.desafio }); setAviso(`Te enviamos un código nuevo. Vence en ${desafio.minutos} minutos.`); }
+    catch (err) { setError((err as Error).message); }
+    finally { setReenviando(false); }
+  }
+  return (
+    <form onSubmit={enviar}>
+      <button type="button" onClick={() => volver()} className="mb-6 inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 hover:text-slate-900"><ArrowLeft className="size-4" />Volver</button>
+      <MailCheck className="size-10 text-blue-700" />
+      <h2 className="mt-3 text-4xl font-bold tracking-tight text-slate-900">Revisa tu correo</h2>
+      <p className="mt-3 text-[15px] text-slate-500">
+        Enviamos un código de 6 dígitos a <b className="text-slate-800">{desafio.correo}</b>. Vence en {desafio.minutos} minutos.
+        Si no lo ves, revisa la carpeta de spam.
+      </p>
+      <div className="mt-10">
+        <label className="block">
+          <span className="sr-only">Código</span>
+          <input value={codigo} onChange={(e) => setCodigo(e.target.value.replace(/\D/g, '').slice(0, 6))} required autoFocus
+            inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" placeholder="000000" aria-label="Código de 6 dígitos"
+            className="w-full border-0 border-b-2 border-slate-300 bg-slate-50/90 px-3 py-3.5 text-center font-mono text-3xl tracking-[0.5em] text-slate-900 placeholder:text-slate-300 focus:border-slate-900 focus:bg-white focus:outline-none" />
+        </label>
+        <label className="mt-5 flex cursor-pointer items-start gap-2.5 text-sm text-slate-600">
+          <input type="checkbox" checked={recordar} onChange={(e) => setRecordar(e.target.checked)} className="mt-0.5 size-4 rounded border-slate-300" />
+          <span>Recordar este equipo por 30 días<span className="block text-xs text-slate-400">No lo marques en computadoras compartidas.</span></span>
+        </label>
+      </div>
+      <div className="mt-8 space-y-3">
+        {error && <ErrorTexto>{error}</ErrorTexto>}
+        {aviso && <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{aviso}</p>}
+        <button className={botonNegro} disabled={enviando || codigo.length !== 6}>{enviando && <Loader2 className="size-4 animate-spin" />}Verificar y entrar</button>
+      </div>
+      <p className="mt-6 text-center text-sm text-slate-500">
+        ¿No te llegó? <button type="button" onClick={reenviar} disabled={reenviando} className="font-semibold text-slate-900 underline underline-offset-2 disabled:opacity-60">Enviar otro código</button>
       </p>
     </form>
   );

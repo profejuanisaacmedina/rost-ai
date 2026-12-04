@@ -131,6 +131,8 @@ setInterval(() => {
   comoSistema(async (tx) => {
     await tx.query('delete from sesiones where expira < now()');
     await tx.query("delete from retos where expira < now() - interval '1 day'");
+    await tx.query("delete from codigos_acceso where expira < now() - interval '1 day'");
+    await tx.query('delete from equipos_confiables where expira < now()');
   }).catch((e) => console.error('Limpieza:', e.message));
 }, 60 * 60 * 1000).unref();
 

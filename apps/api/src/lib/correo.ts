@@ -1,7 +1,9 @@
 // Correo saliente. Se configura en Plataforma → Correo; la clave se guarda cifrada. Dos opciones:
 //  · Resend (API HTTPS): API key y un remitente de un dominio verificado en Resend.
 //  · Gmail: la cuenta de Gmail y una "contraseña de aplicación" de Google (SMTP smtp.gmail.com:465).
+import { appendFileSync } from 'node:fs';
 import nodemailer from 'nodemailer';
+import { config } from './config.js';
 import { comoSistema, una } from './db.js';
 import { descifrarTexto } from './cifrado.js';
 
@@ -14,6 +16,11 @@ export const URL_APP = (process.env.APP_URL || 'http://localhost:5173').replace(
 async function transporte(): Promise<{ remitente: string; enviar: (m: Envio) => Promise<void> } | null> {
   const c = await comoSistema((tx) => una<Config>(tx, 'select proveedor, usuario, clave_cifrada, remitente, activo from config_correo where id = 1'));
   if (!c || !c.activo || !c.clave_cifrada) return null;
+  // Desarrollo y pruebas: con CORREO_ARCHIVO los correos se escriben en ese archivo en vez de enviarse (nunca en producción)
+  const archivo = process.env.CORREO_ARCHIVO;
+  if (archivo && !config.produccion) {
+    return { remitente: c.remitente, enviar: async (m) => appendFileSync(archivo, JSON.stringify({ para: m.to, asunto: m.subject, texto: m.text }) + '\n') };
+  }
   const clave = descifrarTexto(c.clave_cifrada);
   if (c.proveedor === 'resend') {
     return {
