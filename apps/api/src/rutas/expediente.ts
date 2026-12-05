@@ -7,7 +7,7 @@ import { conEmpresa, una, varias, type Tx } from '../lib/db.js';
 import { almacen, decodificarDocumento } from '../lib/almacen.js';
 import { cifrar, descifrarTexto } from '../lib/cifrado.js';
 import { cuerpo, error, fecha, fechaOpc, texto, textoOpc } from '../lib/http.js';
-import { calcularSaldos } from '../lib/saldos.js';
+import { calcularSaldos, disponible } from '../lib/saldos.js';
 import { dentroDeAlcance } from './empleados.js';
 
 export const expediente = new Hono<Vars>();
@@ -216,22 +216,45 @@ expediente.delete('/documentos/:did', gestiona, async (c) => {
   return c.json({ ok: true });
 });
 
-// ------------------------------------------------------------------ Saldos: ajuste manual
+// ------------------------------------------------------------------ Saldos: ajuste manual (sumar, restar o fijar un valor)
+const r2 = (x: number) => Math.round(x * 100) / 100;
+const NOMBRE_SALDO = { vacaciones: 'vacaciones', compensatorio: 'tiempo compensatorio', incapacidad: 'licencia por enfermedad' } as const;
 expediente.post('/:id/saldos', requierePermiso('saldos.ajustar'), async (c) => {
   const u = c.get('usuario');
   const id = c.req.param('id');
   const d = await cuerpo(c, z.object({
     concepto: z.enum(['vacaciones', 'compensatorio', 'incapacidad']),
-    cantidad: z.number().refine((x) => x !== 0 && Math.abs(x) <= 1000, 'Cantidad inválida'),
+    // Sin operación: cantidad con signo (positivo suma, negativo resta), como antes
+    operacion: z.enum(['sumar', 'restar', 'fijar']).optional(),
+    cantidad: z.number().refine((x) => Number.isFinite(x) && Math.abs(x) <= 10000, 'Cantidad inválida'),
     fecha: fecha, nota: texto(500).min(3, 'Explica el motivo del ajuste'),
+  }).superRefine((x, ctx) => {
+    if (x.operacion === 'fijar' ? x.cantidad < -1000 : x.operacion ? x.cantidad <= 0 : x.cantidad === 0) {
+      ctx.addIssue({ code: 'custom', path: ['cantidad'], message: x.operacion === 'fijar' ? 'Valor inválido' : 'La cantidad debe ser mayor que cero' });
+    }
   }));
-  await conEmpresa(empresaDe(u), async (tx) => {
+  const r = await conEmpresa(empresaDe(u), async (tx) => {
     await dentroDeAlcance(tx, u, id);
+    const antes = disponible(await calcularSaldos(tx, u.empresa_id!, id), d.concepto);
+    let delta = d.operacion === 'restar' ? -d.cantidad : d.cantidad;
+    let fechaMov = d.fecha;
+    const hoy = (await una<{ hoy: string }>(tx, 'select current_date::text as hoy'))!.hoy; // la misma fecha con que se calculan los saldos
+    if (d.operacion === 'fijar') {
+      delta = r2(d.cantidad - antes);
+      // La licencia por enfermedad es del año en curso: el valor fijado vale para este año
+      if (d.concepto === 'incapacidad') fechaMov = hoy;
+      if (delta === 0) throw error(400, `El saldo de ${NOMBRE_SALDO[d.concepto]} ya es ${antes}.`);
+    } else if (d.concepto === 'incapacidad' && d.fecha.slice(0, 4) !== hoy.slice(0, 4)) {
+      throw error(400, 'La licencia por enfermedad se reinicia cada año: el ajuste debe tener fecha de este año.');
+    }
+    const nota = d.operacion === 'fijar' ? `Saldo fijado en ${d.cantidad} (antes ${antes}). ${d.nota}` : d.nota;
     await tx.query(`insert into saldo_movimientos (empresa_id, empleado_id, concepto, cantidad, fecha, origen, nota, registrado_por)
-      values ($1, $2, $3, $4, $5, 'ajuste', $6, $7)`, [u.empresa_id, id, d.concepto, d.cantidad, d.fecha, d.nota, u.id]);
-    await auditar(tx, c, u, 'ajustar_saldo', 'empleado', id, d);
+      values ($1, $2, $3, $4, $5, 'ajuste', $6, $7)`, [u.empresa_id, id, d.concepto, delta, fechaMov, nota, u.id]);
+    const despues = disponible(await calcularSaldos(tx, u.empresa_id!, id), d.concepto);
+    await auditar(tx, c, u, 'ajustar_saldo', 'empleado', id, { ...d, delta, antes, despues });
+    return { antes, delta, despues };
   });
-  return c.json({ ok: true });
+  return c.json({ ok: true, ...r });
 });
 
 expediente.get('/:id/saldos/movimientos', async (c) => {

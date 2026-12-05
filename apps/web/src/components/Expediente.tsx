@@ -16,6 +16,8 @@ const CATEGORIA_DOC: Record<string, string> = {
   evidencia: 'Evidencia de solicitud', respuesta: 'Respuesta de RRHH', otro: 'Otro',
 };
 
+const conSigno = (x: number) => (x > 0 ? `+${x}` : `${x}`);
+
 /** Tarjetas de saldos (R5). */
 export function Saldos({ s }: { s: any }) {
   const v = s.vacaciones, c = s.compensatorio, i = s.incapacidad;
@@ -25,18 +27,18 @@ export function Saldos({ s }: { s: any }) {
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <p className="flex items-center gap-2 text-sm font-semibold text-slate-700"><Wallet className="size-4 text-blue-700" />Vacaciones</p>
         <p className="my-2 text-3xl font-semibold text-blue-900">{v.disponibles} <span className="text-base font-normal text-slate-500">días disponibles</span></p>
-        {fila('Acumuladas', `${v.acumuladas} (${v.meses_trabajados} meses)`)}{v.ajustes > 0 && fila('Ajustes', `+${v.ajustes}`)}{fila('Usadas', v.usadas)}
+        {fila('Acumuladas', `${v.acumuladas} (${v.meses_trabajados} meses)`)}{v.ajustes !== 0 && fila('Ajustes de RRHH', conSigno(v.ajustes))}{fila('Usadas', v.usadas)}
         {!s.fecha_ingreso && <p className="mt-2 text-xs text-amber-700">Falta la fecha de ingreso en el expediente.</p>}
       </div>
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <p className="flex items-center gap-2 text-sm font-semibold text-slate-700"><CalendarHeart className="size-4 text-emerald-700" />Tiempo compensatorio</p>
         <p className="my-2 text-3xl font-semibold text-emerald-800">{c.disponible} <span className="text-base font-normal text-slate-500">horas disponibles</span></p>
-        {fila('Por realizar (autorizado)', `${c.por_realizar} h`)}{fila('Realizado', `${c.realizado} h`)}{fila('Utilizado', `${c.utilizado} h`)}
+        {fila('Por realizar (autorizado)', `${c.por_realizar} h`)}{fila('Realizado', `${c.realizado} h`)}{fila('Utilizado', `${c.utilizado} h`)}{!!c.ajustes && fila('Ajustes de RRHH', `${conSigno(c.ajustes)} h`)}
       </div>
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <p className="flex items-center gap-2 text-sm font-semibold text-slate-700"><HeartPulse className="size-4 text-rose-600" />Licencia por enfermedad</p>
         <p className="my-2 text-3xl font-semibold text-rose-700">{i.disponibles} <span className="text-base font-normal text-slate-500">días disponibles</span></p>
-        {fila(`Asignados en ${i.anio}`, `${i.anual} días`)}{fila('Usados', -i.movimientos_anio)}
+        {fila(`Asignados en ${i.anio}`, `${i.anual} días`)}{fila('Usados', i.usados ?? -i.movimientos_anio)}{!!i.ajustes && fila('Ajustes de RRHH', conSigno(i.ajustes))}
       </div>
       <p className="text-xs text-slate-500 md:col-span-3">
         Parámetros: {s.parametros.vacaciones_dias} días de vacaciones por cada {s.parametros.vacaciones_meses} meses · {s.parametros.incapacidad_dias_anuales} días de licencia por enfermedad por año calendario, no acumulables (a validar con Asesoría Legal).
@@ -62,6 +64,7 @@ export default function Expediente({ empleadoId, editable, puedeSalud, puedeAjus
       <AsistenciaAnual empleadoId={empleadoId} />
       <Tarjeta titulo="Saldos" acciones={editable && puedeAjustar && <Boton tam="sm" variante="secundario" onClick={() => setModal('ajuste')}>Ajustar saldo</Boton>}>
         <Saldos s={x.saldos} />
+        {editable && puedeAjustar && <Movimientos empleadoId={empleadoId} version={x} />}
       </Tarjeta>
 
       {x.salud && (
@@ -125,7 +128,7 @@ export default function Expediente({ empleadoId, editable, puedeSalud, puedeAjus
       {modal === 'fuero' && <FormFuero empleadoId={empleadoId} alCerrar={cerrar} />}
       {modal === 'documento' && <FormDocumento empleadoId={empleadoId} puedeSalud={puedeSalud} alCerrar={cerrar} />}
       {modal === 'salud' && <FormSalud empleadoId={empleadoId} salud={x.salud} alCerrar={cerrar} />}
-      {modal === 'ajuste' && <FormAjuste empleadoId={empleadoId} alCerrar={cerrar} />}
+      {modal === 'ajuste' && <FormAjuste empleadoId={empleadoId} saldos={x.saldos} alCerrar={cerrar} />}
     </div>
   );
 }
@@ -241,21 +244,84 @@ function FormSalud({ empleadoId, salud, alCerrar }: { empleadoId: string; salud:
   );
 }
 
-function FormAjuste({ empleadoId, alCerrar }: { empleadoId: string; alCerrar: (ok: boolean) => void }) {
-  const [d, setD] = useState({ concepto: 'vacaciones', cantidad: '', fecha: hoyISO(), nota: '' });
+const SALDOS: Record<string, { nombre: string; unidad: string; valor: (s: any) => number }> = {
+  vacaciones: { nombre: 'Vacaciones', unidad: 'días', valor: (s) => s.vacaciones.disponibles },
+  compensatorio: { nombre: 'Tiempo compensatorio', unidad: 'horas', valor: (s) => s.compensatorio.disponible },
+  incapacidad: { nombre: 'Licencia por enfermedad / incapacidad', unidad: 'días', valor: (s) => s.incapacidad.disponibles },
+};
+const OPERACIONES = { sumar: 'Sumar', restar: 'Restar', fijar: 'Fijar un valor' } as const;
+
+function FormAjuste({ empleadoId, saldos, alCerrar }: { empleadoId: string; saldos: any; alCerrar: (ok: boolean) => void }) {
+  const [d, setD] = useState({ concepto: 'vacaciones', operacion: 'sumar' as keyof typeof OPERACIONES, cantidad: '', fecha: hoyISO(), nota: '' });
+  const info = SALDOS[d.concepto];
+  const actual = Number(info.valor(saldos));
+  const n = Number(d.cantidad);
+  const resultado = d.cantidad === '' || !Number.isFinite(n) ? null
+    : Math.round((d.operacion === 'fijar' ? n : d.operacion === 'sumar' ? actual + n : actual - n) * 100) / 100;
   return (
-    <Formulario titulo="Ajuste manual de saldo" alCerrar={alCerrar} enviar={() => api.post(`/expediente/${empleadoId}/saldos`, { ...d, cantidad: Number(d.cantidad) })}>
-      <Aviso tipo="info">Usa números negativos para restar. El ajuste queda registrado con tu nombre y el motivo.</Aviso>
-      <div className="grid grid-cols-2 gap-3">
-        <Campo etiqueta="Saldo">
-          <Selector value={d.concepto} onChange={(e) => setD({ ...d, concepto: e.target.value })}>
-            <option value="vacaciones">Vacaciones (días)</option><option value="compensatorio">Compensatorio (horas)</option><option value="incapacidad">Incapacidad (días)</option>
-          </Selector>
-        </Campo>
-        <Campo etiqueta="Cantidad"><Entrada type="number" step="0.25" required value={d.cantidad} onChange={(e) => setD({ ...d, cantidad: e.target.value })} /></Campo>
+    <Formulario titulo="Ajustar saldo" alCerrar={alCerrar}
+      enviar={() => api.post(`/expediente/${empleadoId}/saldos`, { ...d, cantidad: n })}>
+      <Campo etiqueta="Saldo">
+        <Selector value={d.concepto} onChange={(e) => setD({ ...d, concepto: e.target.value })}>
+          {Object.entries(SALDOS).map(([k, x]) => <option key={k} value={k}>{x.nombre} ({x.unidad})</option>)}
+        </Selector>
+      </Campo>
+      <div>
+        <p className="mb-1 text-sm font-medium text-slate-700">Operación</p>
+        <div className="grid grid-cols-3 gap-2" role="radiogroup">
+          {(Object.keys(OPERACIONES) as (keyof typeof OPERACIONES)[]).map((k) => (
+            <button key={k} type="button" role="radio" aria-checked={d.operacion === k} onClick={() => setD({ ...d, operacion: k })}
+              className={`rounded-lg border px-3 py-2 text-sm font-medium ${d.operacion === k ? 'border-blue-600 bg-blue-50 text-blue-800' : 'border-slate-300 text-slate-700 hover:bg-slate-50'}`}>
+              {OPERACIONES[k]}
+            </button>
+          ))}
+        </div>
       </div>
-      <Campo etiqueta="Fecha"><Entrada type="date" required value={d.fecha} onChange={(e) => setD({ ...d, fecha: e.target.value })} /></Campo>
-      <Campo etiqueta="Motivo"><AreaTexto required rows={2} value={d.nota} onChange={(e) => setD({ ...d, nota: e.target.value })} /></Campo>
+      <div className="grid grid-cols-2 gap-3">
+        <Campo etiqueta={d.operacion === 'fijar' ? `Nuevo saldo (${info.unidad})` : `Cantidad (${info.unidad})`}>
+          <Entrada type="number" step="0.25" min={d.operacion === 'fijar' ? undefined : '0.25'} required value={d.cantidad} onChange={(e) => setD({ ...d, cantidad: e.target.value })} />
+        </Campo>
+        <Campo etiqueta="Fecha" ayuda={d.concepto === 'incapacidad' ? 'Del año en curso: este saldo se reinicia cada 1 de enero.' : undefined}>
+          <Entrada type="date" required value={d.fecha} onChange={(e) => setD({ ...d, fecha: e.target.value })} disabled={d.operacion === 'fijar' && d.concepto === 'incapacidad'} />
+        </Campo>
+      </div>
+      <div className="flex items-center justify-between rounded-lg bg-slate-50 px-4 py-3 text-sm">
+        <span className="text-slate-600">Saldo actual: <b className="text-slate-900">{actual} {info.unidad}</b></span>
+        {resultado !== null && <span className="text-slate-600">Quedará en: <b className={resultado < 0 ? 'text-rose-700' : 'text-blue-800'}>{resultado} {info.unidad}</b></span>}
+      </div>
+      {resultado !== null && resultado < 0 && <Aviso>El saldo quedará negativo.</Aviso>}
+      <Campo etiqueta="Motivo"><AreaTexto required rows={2} value={d.nota} onChange={(e) => setD({ ...d, nota: e.target.value })} placeholder="Ej.: saldo inicial al migrar al sistema, corrección, resolución n.º…" /></Campo>
+      <p className="text-xs text-slate-500">El ajuste queda registrado en el historial con tu nombre y el motivo.</p>
     </Formulario>
+  );
+}
+
+/** Historial de movimientos de saldo (usos por solicitudes y ajustes de RRHH). */
+function Movimientos({ empleadoId, version }: { empleadoId: string; version: unknown }) {
+  const [abierto, setAbierto] = useState(false);
+  const [filas, setFilas] = useState<any[] | null>(null);
+  useEffect(() => { if (abierto) api.get(`/expediente/${empleadoId}/saldos/movimientos`).then(setFilas); }, [abierto, empleadoId, version]);
+  return (
+    <div className="mt-4">
+      <button type="button" className="text-sm font-medium text-blue-700 hover:underline" onClick={() => setAbierto(!abierto)}>
+        {abierto ? 'Ocultar historial de movimientos' : 'Ver historial de movimientos'}
+      </button>
+      {abierto && (!filas ? <Cargando /> : (
+        <div className="mt-2">
+          <Tabla columnas={['Fecha', 'Saldo', 'Movimiento', 'Origen', 'Motivo', 'Registró']} vacio={!filas.length}>
+            {filas.map((m) => (
+              <tr key={m.id}>
+                <Td>{fechaCorta(m.fecha)}</Td>
+                <Td>{SALDOS[m.concepto]?.nombre ?? m.concepto}</Td>
+                <Td className={`tabular-nums font-medium ${Number(m.cantidad) < 0 ? 'text-rose-700' : 'text-emerald-700'}`}>{conSigno(Number(m.cantidad))} {SALDOS[m.concepto]?.unidad}</Td>
+                <Td>{m.origen === 'ajuste' ? 'Ajuste de RRHH' : `Solicitud${m.numero ? ` ${m.numero}` : ''}`}</Td>
+                <Td className="whitespace-normal text-xs">{m.nota ?? '—'}</Td>
+                <Td className="text-xs text-slate-500">{m.registrado_por ?? '—'}</Td>
+              </tr>
+            ))}
+          </Tabla>
+        </div>
+      ))}
+    </div>
   );
 }
