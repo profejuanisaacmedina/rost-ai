@@ -301,7 +301,7 @@ planilla.get('/planillas/:id/renglones/:rid', ver, async (c) => {
   return c.json(await conEmpresa(empresaDe(u), async (tx) => {
     const pl = await cargarPlanilla(tx, c.req.param('id'));
     const r = await una<{ empleado_id: string } & Record<string, unknown>>(tx, `select pe.id, pe.empleado_id, e.nombres, e.apellidos, e.cedula, e.cargo, e.codigo, e.seguro_social,
-        pe.tipo_trabajador, pe.salario_base, pe.tarifa_hora, pe.forma_pago, b.nombre as banco, pe.total_ingresos, pe.base_css, pe.base_se, pe.base_isr,
+        pe.tipo_trabajador, pe.salario_base, pe.sobresueldo, pe.tarifa_hora, pe.forma_pago, b.nombre as banco, pe.total_ingresos, pe.base_css, pe.base_se, pe.base_isr,
         pe.css, pe.se, pe.isr, pe.total_descuentos, pe.neto, pe.patronal, pe.alertas, pe.numero_cheque
       from planilla_empleados pe join empleados e on e.id = pe.empleado_id left join entidades b on b.id = pe.banco_id
       where pe.id = $1 and pe.planilla_id = $2`, [c.req.param('rid'), pl.id]);

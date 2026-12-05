@@ -71,7 +71,7 @@ export interface Linea {
 }
 
 interface Renglon {
-  id: string; empleado_id: string; tipo_trabajador: string; salario_base: number; tarifa_hora: number;
+  id: string; empleado_id: string; tipo_trabajador: string; salario_base: number; sobresueldo: number; tarifa_hora: number;
   exento_isr: boolean; retencion_pct: number; tipo_salario: string; fecha_ingreso: string | null;
 }
 interface Planilla { id: string; empresa_id: string; tipo: 'regular' | 'decimo' | 'especial'; frecuencia: Frecuencia; desde: string; hasta: string }
@@ -89,8 +89,9 @@ export async function calcularRenglon(tx: Tx, pl: Planilla, r: Renglon, p: Param
   const manuales = await varias<Linea & { id: number }>(tx, "select * from planilla_lineas where renglon_id = $1 and origen = 'manual' order by id", [r.id]);
   await tx.query("delete from planilla_lineas where renglon_id = $1 and origen <> 'manual'", [r.id]);
   const lineas: Linea[] = [];
-  const conceptos = await varias<{ id: string; codigo: string; nombre: string }>(tx, "select id, codigo, nombre from conceptos_planilla where codigo in ('SAL', 'HOR')");
+  const conceptos = await varias<{ id: string; codigo: string; nombre: string }>(tx, "select id, codigo, nombre from conceptos_planilla where codigo in ('SAL', 'HOR', 'SSU')");
   const SAL = conceptos.find((c) => c.codigo === 'SAL');
+  const SSU = conceptos.find((c) => c.codigo === 'SSU');
   const profesional = r.tipo_trabajador === 'servicios_profesionales';
 
   // 1) Ingreso principal
@@ -98,6 +99,13 @@ export async function calcularRenglon(tx: Tx, pl: Planilla, r: Renglon, p: Param
     const s = salarioPeriodo(r.salario_base, pl.frecuencia, pl.desde, pl.hasta, r.fecha_ingreso);
     lineas.push(linea({ concepto_id: SAL?.id ?? null, codigo: 'SAL', nombre: profesional ? 'Honorarios' : 'Salario', tipo: 'ingreso', monto: s.monto,
       afecta_css: !profesional, afecta_se: !profesional, afecta_isr: !profesional, nota: s.dias !== null ? `Proporcional: ${s.dias} días (ingresó el ${r.fecha_ingreso})` : null }));
+    // Sobresueldo (sector público): mismo período y proporción que el salario; paga CSS, SE e ISR
+    const sobresueldo = Number(r.sobresueldo) || 0;
+    if (!profesional && sobresueldo > 0) {
+      const ss = salarioPeriodo(sobresueldo, pl.frecuencia, pl.desde, pl.hasta, r.fecha_ingreso);
+      if (ss.monto > 0) lineas.push(linea({ concepto_id: SSU?.id ?? null, codigo: 'SSU', nombre: 'Sobresueldo', tipo: 'ingreso', monto: ss.monto,
+        afecta_css: true, afecta_se: true, afecta_isr: true, nota: ss.dias !== null ? `Proporcional: ${ss.dias} días` : null }));
+    }
   } else if (pl.tipo === 'decimo') {
     // Décimo tercer mes: 1/12 de lo devengado (base de CSS) en las planillas regulares del período
     const b = await una<{ base: number; n: number }>(tx, `
@@ -131,7 +139,7 @@ export async function calcularRenglon(tx: Tx, pl: Planilla, r: Renglon, p: Param
   if (!profesional && !r.exento_isr) {
     if (pl.tipo === 'decimo') {
       // Tasa efectiva anual del trabajador aplicada al décimo
-      const mensual = r.salario_base;
+      const mensual = Number(r.salario_base) + (Number(r.sobresueldo) || 0);
       const anual = mensual * p.isr_meses;
       isr = anual > 0 ? r2(baseIsr * impuestoAnual(anual, p.isr_tramos) / anual) : 0;
     } else isr = isrPeriodo(baseIsr, pl.frecuencia, p);
@@ -202,11 +210,12 @@ export async function calcularRenglon(tx: Tx, pl: Planilla, r: Renglon, p: Param
 export async function refrescarRenglon(tx: Tx, pl: Planilla, renglonId: string, p: ParamPlanilla) {
   const r = await una<Renglon & { forma_pago: string }>(tx, `
     update planilla_empleados pe set tipo_trabajador = ep.tipo_trabajador, salario_base = ep.salario,
+           sobresueldo = case when ep.tipo_salario = 'fijo' and ep.tipo_trabajador <> 'servicios_profesionales' then ep.sobresueldo else 0 end,
            tarifa_hora = case when ep.tipo_salario = 'por_hora' then ep.salario else round(ep.salario / ep.horas_mes, 4) end,
            forma_pago = ep.forma_pago, banco_id = ep.banco_id, tipo_cuenta = ep.tipo_cuenta, cuenta = ep.cuenta
       from empleado_pago ep join empleados e on e.id = ep.empleado_id
      where pe.id = $1 and ep.empleado_id = pe.empleado_id
-     returning pe.id, pe.empleado_id, pe.tipo_trabajador, pe.salario_base, pe.tarifa_hora, ep.exento_isr, ep.retencion_pct, ep.tipo_salario,
+     returning pe.id, pe.empleado_id, pe.tipo_trabajador, pe.salario_base, pe.sobresueldo, pe.tarifa_hora, ep.exento_isr, ep.retencion_pct, ep.tipo_salario,
                e.fecha_ingreso, pe.forma_pago`, [renglonId]);
   if (r) await calcularRenglon(tx, pl, r, p);
 }

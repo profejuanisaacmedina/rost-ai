@@ -191,7 +191,7 @@ function Renglon({ planilla, renglonId, editable, alCerrar }: { planilla: any; r
         <div className="space-y-5">
           <p className="text-sm text-slate-600">
             Cédula {r.cedula}{r.cargo ? ` · ${r.cargo}` : ''} · {r.tipo_trabajador === 'servicios_profesionales' ? 'Servicios profesionales' : 'Planilla'} ·
-            salario {dinero(r.salario_base)} · tarifa por hora {dinero(r.tarifa_hora)}
+            salario {dinero(r.salario_base)}{Number(r.sobresueldo) > 0 ? ` · sobresueldo ${dinero(r.sobresueldo)}` : ''} · tarifa por hora {dinero(r.tarifa_hora)}
           </p>
           {r.alertas.map((a: string) => <Aviso key={a}>{a}</Aviso>)}
           <div className="space-y-4">

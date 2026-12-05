@@ -65,6 +65,7 @@ export async function inicializarEmpresa(tx: Tx, empresaId: string) {
   await tx.query('select crear_predeterminados_009($1)', [empresaId]);
   await tx.query('select crear_predeterminados_010($1)', [empresaId]);
   await tx.query('select crear_predeterminados_011($1)', [empresaId]);
+  await tx.query('select crear_predeterminados_014($1)', [empresaId]);
   const anio = new Date().getFullYear();
   await cargarFeriados(tx, empresaId, anio);
   await cargarFeriados(tx, empresaId, anio + 1);

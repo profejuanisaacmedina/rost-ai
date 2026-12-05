@@ -57,7 +57,7 @@ export default function PagoEmpleado({ empleadoId, editable }: { empleadoId: str
                 <Entrada type="number" step="0.01" min="0" required value={f.salario} onChange={set('salario')} />
               </Campo>
               {!porHora && !profesional && (
-                <Campo etiqueta="Sobresueldo mensual (B/.)" ayuda="Sector público. Informativo: aún no se suma en el cálculo de la planilla.">
+                <Campo etiqueta="Sobresueldo mensual (B/.)" ayuda="Sector público (antigüedad, jefatura...). Se paga en cada planilla regular como «Sobresueldo», con CSS, Seguro Educativo e ISR, y va en la columna Sueldo del SIPE.">
                   <Entrada type="number" step="0.01" min="0" value={f.sobresueldo} onChange={set('sobresueldo')} />
                 </Campo>
               )}
