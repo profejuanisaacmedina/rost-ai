@@ -34,6 +34,7 @@ const Parametros = lazy(() => import('./pages/admin/Parametros'));
 const Kioscos = lazy(() => import('./pages/admin/Kioscos'));
 const Kiosco = lazy(() => import('./pages/Kiosco'));
 const CarnetPublico = lazy(() => import('./pages/CarnetPublico'));
+const Verificar = lazy(() => import('./pages/Verificar'));
 const MiCarnet = lazy(() => import('./pages/portal/MiCarnet'));
 const MisPagos = lazy(() => import('./pages/portal/MisPagos'));
 const Planillas = lazy(() => import('./pages/planilla/Planillas'));
@@ -63,6 +64,8 @@ function Rutas() {
   if (window.location.pathname.startsWith('/kiosco')) return <Suspense fallback={<Cargando />}><Kiosco /></Suspense>;
   // Página pública del QR del carné (evaluación de la atención)
   if (window.location.pathname.startsWith('/e/')) return <Suspense fallback={<Cargando />}><CarnetPublico /></Suspense>;
+  // Verificación pública de documentos firmados (código QR)
+  if (window.location.pathname.startsWith('/v/')) return <Suspense fallback={<Cargando />}><Verificar /></Suspense>;
   if (!yo) return <Entrar />;
   if (yo.debe_cambiar) return <CambiarClave obligatorio />;
   const inicio = puede('plataforma') ? '/plataforma/empresas' : puede('empleados.ver') ? '/rrhh' : '/portal/marcar';

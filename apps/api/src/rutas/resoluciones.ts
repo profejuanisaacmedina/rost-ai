@@ -15,6 +15,7 @@ import { cuerpo, error, fecha, texto, textoOpc } from '../lib/http.js';
 import { calcularSaldos } from '../lib/saldos.js';
 import { cantidadLetras, fechaLetras, fechaTexto, sumarDias, sumarMeses } from '../lib/letras.js';
 import { datosEmpleado } from './documentos.js';
+import { anularFirmas, aplicarFirma, modoFirma, nuevoCodigo, prepararFirma, registrarFirma, textoVerificacion, valoresFirma } from '../lib/firma.js';
 
 export const resoluciones = new Hono<Vars>();
 resoluciones.use('*', requiereSesion, requiereModulo('solicitudes'), requierePermiso('empleados.gestionar'));
@@ -42,6 +43,7 @@ const camposEsquema = z.object({
   copias: textoOpc(1000),
   iniciales: textoOpc(30),
   ciudad: texto(80).min(2),
+  firma: modoFirma,   // ninguna · imagen (firma manuscrita de quien valida) · digital (QR verificable)
 }).refine((x) => x.fecha_fin >= x.fecha_inicio, { message: 'La fecha final no puede ser anterior a la inicial.' });
 type Campos = z.infer<typeof camposEsquema>;
 
@@ -115,6 +117,7 @@ async function propuesta(tx: Tx, u: Usuario, x: Contexto): Promise<Campos> {
     firmante_nombre: cfg.firmante_nombre ?? '',
     firmante_cargo: firmanteCargo,
     firmante_genero: cfg.firmante_genero ?? 'F',
+    firma: cfg.firma ?? 'ninguna',
     unidad_emisora: cfg.unidad_emisora ?? (publico ? 'Oficina Institucional de Recursos Humanos' : 'Departamento de Recursos Humanos'),
     fundamento: cfg.fundamento ?? (publico
       ? 'Artículo 96 del Texto Único de la Ley No.9 de 20 de junio de 1994, que establece y regula la Carrera Administrativa, y el Artículo 796 del Código Administrativo, reformado por la Ley 121 de 6 de abril de 1943'
@@ -131,7 +134,9 @@ async function siguienteNumero(tx: Tx): Promise<string> {
 }
 
 /** Llena el modelo (el de la empresa marcado como "Resolución de vacaciones", o el predeterminado). */
-async function generar(tx: Tx, u: Usuario, x: Contexto, c: Campos): Promise<{ salida: Buffer; nombre: string; modelo: string }> {
+async function generar(tx: Tx, u: Usuario, x: Contexto, c: Campos, codigoFirma = 'BORRADOR'): Promise<{ salida: Buffer; nombre: string; modelo: string }> {
+  const firma = await prepararFirma(tx, u.id, c.firma);
+  const verificacion = textoVerificacion({ firmante: u.nombre, cargo: c.firmante_cargo, fecha: c.fecha, codigo: codigoFirma });
   const m = await una<{ nombre: string; archivo: string }>(tx, "select nombre, archivo from plantillas_documento where uso = 'resolucion_vacaciones' and activo");
   const modelo = m ? await almacen.leer(m.archivo) : await readFile(MODELO_PREDETERMINADO);
   if (!modelo) throw error(404, 'No se encontró el archivo del modelo de resolución.');
@@ -160,6 +165,7 @@ async function generar(tx: Tx, u: Usuario, x: Contexto, c: Campos): Promise<{ sa
     fundamento_legal_mayus: fundamento.charAt(0).toUpperCase() + fundamento.slice(1),
     meses_derecho: cantidadLetras(p.parametros.vacaciones_meses), dias_derecho: cantidadLetras(p.parametros.vacaciones_dias),
     ciudad: c.ciudad, copias: c.copias ?? '', iniciales: c.iniciales ?? '',
+    ...valoresFirma(c.firma, verificacion, codigoFirma),
   };
   let salida: Buffer;
   try {
@@ -167,6 +173,9 @@ async function generar(tx: Tx, u: Usuario, x: Contexto, c: Campos): Promise<{ sa
     doc.render(valores);
     salida = doc.getZip().generate({ type: 'nodebuffer', compression: 'DEFLATE' }) as Buffer;
   } catch { throw error(400, 'No se pudo llenar el modelo de resolución: revisa sus variables en Modelos de documentos.'); }
+  if (firma && c.firma && c.firma !== 'ninguna') {
+    salida = await aplicarFirma(salida, { modo: c.firma, imagen: firma.imagen, codigo: codigoFirma, texto: verificacion, ancla: c.firmante_nombre });
+  }
   return { salida, nombre: `Resolución No.${c.numero} - Vacaciones - ${emp.nombre_completo}`, modelo: m?.nombre ?? 'Modelo predeterminado de Rost-AI' };
 }
 
@@ -205,7 +214,8 @@ resoluciones.post('/solicitud/:id/validar', async (c) => {
     if (['rechazada', 'anulada'].includes(x.s.estado)) throw error(400, `La solicitud está ${x.s.estado}: no se puede emitir la resolución.`);
     const otra = await una(tx, "select 1 from resoluciones where tipo = 'vacaciones' and numero = $1 and solicitud_id <> $2", [d.campos.numero, x.s.id]);
     if (otra) throw error(409, `Ya existe una resolución de vacaciones con el número ${d.campos.numero}.`);
-    const g = await generar(tx, u, x, d.campos);
+    const codigo = nuevoCodigo();
+    const g = await generar(tx, u, x, d.campos, codigo);
     const clave = await almacen.guardar(`${u.empresa_id}/documentos/${x.s.empleado_id}`, g.salida, 'docx');
     const doc = await una<{ id: string }>(tx, `insert into documentos (empresa_id, empleado_id, solicitud_id, categoria, nombre, archivo, tipo_mime, tamano, subido_por)
       values ($1, $2, $3, 'respuesta', $4, $5, $6, $7, $8) returning id`, [u.empresa_id, x.s.empleado_id, x.s.id, g.nombre.slice(0, 200), clave, MIME_DOCX, g.salida.length, u.id]);
@@ -213,6 +223,7 @@ resoluciones.post('/solicitud/:id/validar', async (c) => {
     if (x.existente) {
       // Se reemplaza la versión anterior (corrección): su documento se elimina
       if (x.existente.documento_id) {
+        await anularFirmas(tx, x.existente.documento_id, `Reemplazada por la resolución corregida No.${d.campos.numero}`);
         anterior = (await una<{ archivo: string }>(tx, 'delete from documentos where id = $1 returning archivo', [x.existente.documento_id]))?.archivo ?? null;
       }
       await tx.query('update resoluciones set numero = $2, fecha = $3, datos = $4, documento_id = $5, validado_por = $6, validado = now() where id = $1',
@@ -222,6 +233,10 @@ resoluciones.post('/solicitud/:id/validar', async (c) => {
         values ($1, 'vacaciones', $2, $3, $4, $5, $6, $7, $8)`,
         [u.empresa_id, x.s.id, x.s.empleado_id, d.campos.numero, d.campos.fecha, JSON.stringify({ campos: d.campos, modelo: g.modelo }), doc!.id, u.id]);
     }
+    if (d.campos.firma && d.campos.firma !== 'ninguna') {
+      await registrarFirma(tx, { codigo, modo: d.campos.firma, documentoId: doc!.id, solicitudId: x.s.id, empleadoId: x.s.empleado_id,
+        titulo: g.nombre, firmanteId: u.id, firmanteNombre: u.nombre, firmanteCargo: d.campos.firmante_cargo, archivo: g.salida });
+    }
     // Numeración: si se usó un número igual o mayor que el siguiente, la secuencia avanza
     if (/^\d+$/.test(d.campos.numero)) {
       await tx.query(`insert into secuencias (empresa_id, nombre, prefijo, digitos, siguiente) values (app_empresa(), 'resolucion_vacaciones', '', 1, $1::bigint + 1)
@@ -229,7 +244,7 @@ resoluciones.post('/solicitud/:id/validar', async (c) => {
     }
     // Se recuerdan los datos del firmante y del formato para la próxima resolución
     const recordar = { firmante_nombre: d.campos.firmante_nombre, firmante_cargo: d.campos.firmante_cargo, firmante_genero: d.campos.firmante_genero,
-      unidad_emisora: d.campos.unidad_emisora, fundamento: d.campos.fundamento, copias: d.campos.copias, ciudad: d.campos.ciudad };
+      unidad_emisora: d.campos.unidad_emisora, fundamento: d.campos.fundamento, firma: d.campos.firma, copias: d.campos.copias, ciudad: d.campos.ciudad };
     await tx.query("select set_config('app.bypass', 'on', true)"); // empresas solo se modifica en modo sistema
     await tx.query("update empresas set config = jsonb_set(coalesce(config, '{}'), '{resolucion_vacaciones}', $2::jsonb) where id = $1", [u.empresa_id, JSON.stringify(recordar)]);
     await tx.query("select set_config('app.bypass', 'off', true)");

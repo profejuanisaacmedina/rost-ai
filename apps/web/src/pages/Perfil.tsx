@@ -3,6 +3,7 @@ import { Encabezado, Tarjeta } from '../components/ui';
 import { api, blobUrl } from '../lib/api';
 import { NOMBRE_ROL, useSesion } from '../lib/sesion';
 import CambiarClave from './CambiarClave';
+import { MiFirma } from '../components/Firma';
 
 export default function Perfil() {
   const { yo } = useSesion();
@@ -26,7 +27,7 @@ export default function Perfil() {
 
   return (
     <>
-      <Encabezado titulo="Mi perfil" descripcion="Tus datos y tu contraseña. Para corregir un dato, solicítalo a Recursos Humanos." />
+      <Encabezado titulo="Mi perfil" descripcion="Tus datos, tu contraseña y tu firma. Para corregir un dato, solicítalo a Recursos Humanos." />
       <div className="grid gap-6 lg:grid-cols-2">
         <Tarjeta titulo="Mis datos">
           <div className="flex gap-5">
@@ -38,6 +39,7 @@ export default function Perfil() {
           </div>
         </Tarjeta>
         <CambiarClave />
+        {yo?.empresa && <MiFirma />}
       </div>
     </>
   );

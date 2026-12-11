@@ -3,6 +3,8 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { abrirDocumento, api, archivoComoDataUrl, TIPOS_DOCUMENTO } from '../lib/api';
 import { fechaCorta, fechaHora, hora12 } from '../lib/formato';
 import { TarjetaResolucion } from './ResolucionVacaciones';
+import { DistintivoFirma } from './Firma';
+import GenerarDocumento from './GenerarDocumento';
 import { AreaTexto, Aviso, Boton, Campo, Cargando, cn, Entrada, Insignia, Modal, Selector, Tabla, Td } from './ui';
 
 export const ESTADO_SOLICITUD: Record<string, ['ambar' | 'verde' | 'rojo' | 'gris', string]> = {
@@ -228,6 +230,7 @@ export function DetalleSolicitud({ id, alCerrar }: { id: string; alCerrar: (camb
   const [adjuntos, setAdjuntos] = useState<{ nombre: string; archivo: string }[]>([]);
   const [enviando, setEnviando] = useState(false);
   const [cambio, setCambio] = useState(false);
+  const [emitir, setEmitir] = useState(false);
 
   const cargar = () => api.get(`/solicitudes/${id}`).then((x) => {
     setS(x);
@@ -277,6 +280,25 @@ export function DetalleSolicitud({ id, alCerrar }: { id: string; alCerrar: (camb
             <TarjetaResolucion solicitudId={s.id} resolucion={s.resolucion} puedo={s.puedo_resolucion && !['rechazada', 'anulada'].includes(s.estado)}
               alCambiar={() => { setCambio(true); cargar(); }} />
           )}
+          {!s.resolucion && !s.puedo_resolucion && s.saldo_concepto === 'vacaciones' && s.estado === 'aprobada' && (
+            <Aviso tipo="info">Vacaciones aprobadas. Recursos Humanos emitirá la resolución; aparecerá aquí cuando esté lista.</Aviso>
+          )}
+          {s.categoria === 'documento' && (s.puedo_documento ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-blue-200 bg-blue-50/50 p-4">
+              <div className="flex items-start gap-2">
+                <FileText className="mt-0.5 size-5 text-blue-700" />
+                <div>
+                  <p className="font-medium text-slate-900">{s.proceso}</p>
+                  <p className="text-sm text-slate-600">Genérala con el modelo de la empresa, fírmala y queda adjunta a esta solicitud y en el expediente.</p>
+                </div>
+              </div>
+              <Boton tam="sm" onClick={() => setEmitir(true)}>{s.documentos.some((d: any) => d.categoria === 'respuesta') ? 'Emitir otra' : 'Emitir documento'}</Boton>
+            </div>
+          ) : !s.documentos.some((d: any) => d.categoria === 'respuesta') && !['rechazada', 'anulada'].includes(s.estado) && (
+            <Aviso tipo="info">Recursos Humanos emitirá el documento; aparecerá aquí cuando esté listo.</Aviso>
+          ))}
+          {emitir && <GenerarDocumento empleadoId={s.empleado_id} categoria={s.modelo_categoria} solicitudId={s.id}
+            alCerrar={(ok) => { setEmitir(false); if (ok) { setCambio(true); cargar(); } }} />}
           {s.documentos.length > 0 && (
             <div>
               <p className="mb-1 text-sm font-medium text-slate-700">Documentos</p>
@@ -287,6 +309,7 @@ export function DetalleSolicitud({ id, alCerrar }: { id: string; alCerrar: (camb
                       <FileText className="size-4" />{doc.nombre}
                     </button>
                     <span className="ml-2 text-xs text-slate-500">{doc.categoria === 'respuesta' ? 'Respuesta de RRHH' : 'Evidencia'} · {doc.subido_por}</span>
+                    <DistintivoFirma codigo={doc.firma_codigo} tipo={doc.firma_tipo} />
                   </li>
                 ))}
               </ul>

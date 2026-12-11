@@ -8,6 +8,7 @@ import { almacen, decodificarDocumento } from '../lib/almacen.js';
 import { cifrar, descifrarTexto } from '../lib/cifrado.js';
 import { cuerpo, error, fecha, fechaOpc, texto, textoOpc } from '../lib/http.js';
 import { calcularSaldos, disponible } from '../lib/saldos.js';
+import { anularFirmas } from '../lib/firma.js';
 import { dentroDeAlcance } from './empleados.js';
 
 export const expediente = new Hono<Vars>();
@@ -208,6 +209,7 @@ expediente.delete('/documentos/:did', gestiona, async (c) => {
     if (!d) throw error(404, 'Documento no encontrado.');
     await dentroDeAlcance(tx, u, d.empleado_id);
     if (d.categoria === 'salud' && !puede(u, 'salud.ver')) throw error(403, 'No tienes permiso.');
+    await anularFirmas(tx, c.req.param('did'), 'El documento fue eliminado del expediente');
     await tx.query('delete from documentos where id = $1', [c.req.param('did')]);
     await auditar(tx, c, u, 'eliminar', 'documento', c.req.param('did'));
     return d.archivo;

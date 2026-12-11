@@ -3,6 +3,8 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Aviso, Boton, Campo, Cargando, Casilla, Entrada, Modal, Selector } from './ui';
 import { api, descargar } from '../lib/api';
+import { useSesion } from '../lib/sesion';
+import { SelectorFirma, type ModoFirma } from './Firma';
 
 const NOMBRES: Record<string, string> = {
   duracion_contrato: 'Duración del contrato', periodo_prueba: 'Período de prueba', dirigido_a: 'Dirigido a',
@@ -11,7 +13,11 @@ const NOMBRES: Record<string, string> = {
 const etiqueta = (v: string) => NOMBRES[v] ?? v.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
 
 /** Genera un documento (contrato, certificación, constancia...) para una persona a partir de un modelo en Word. */
-export default function GenerarDocumento({ empleadoId, categoria, alCerrar }: { empleadoId: string; categoria?: string; alCerrar: (guardado: boolean) => void }) {
+export default function GenerarDocumento({ empleadoId, categoria, solicitudId, alCerrar }: {
+  empleadoId: string; categoria?: string; solicitudId?: string; alCerrar: (guardado: boolean) => void;
+}) {
+  const { yo } = useSesion();
+  const [firma, setFirma] = useState<ModoFirma>('ninguna');
   const [modelos, setModelos] = useState<any[] | null>(null);
   const [sel, setSel] = useState('');
   const [campos, setCampos] = useState<{ automaticas: string[]; extras: string[] } | null>(null);
@@ -30,13 +36,14 @@ export default function GenerarDocumento({ empleadoId, categoria, alCerrar }: { 
   async function generar(e: FormEvent) {
     e.preventDefault(); setError(''); setListo(''); setEnviando(true);
     try {
-      await descargar(`/documentos/plantillas/${sel}/generar`, { empleado_id: empleadoId, extras, guardar });
-      setListo(guardar ? 'Documento descargado y guardado en su expediente (Documentos).' : 'Documento descargado.');
+      await descargar(`/documentos/plantillas/${sel}/generar`, { empleado_id: empleadoId, extras, guardar: guardar || !!solicitudId, firma, solicitud_id: solicitudId ?? null });
+      setListo(solicitudId ? 'Documento descargado y adjunto a la solicitud (el empleado ya lo puede ver) y a su expediente.'
+        : guardar ? 'Documento descargado y guardado en su expediente (Documentos).' : 'Documento descargado.');
     } catch (err) { setError((err as Error).message); }
     finally { setEnviando(false); }
   }
   return (
-    <Modal abierto titulo="Generar documento" alCerrar={() => alCerrar(!!listo && guardar)}>
+    <Modal abierto ancho="lg" titulo={solicitudId ? 'Emitir documento de la solicitud' : 'Generar documento'} alCerrar={() => alCerrar(!!listo && (guardar || !!solicitudId))}>
       {!modelos ? <Cargando /> : !modelos.length ? (
         <Aviso tipo="info">No hay modelos de documentos. Súbelos en <Link to="/documentos/modelos" className="underline">Modelos de documentos</Link> (o carga los ejemplos).</Aviso>
       ) : (
@@ -56,7 +63,11 @@ export default function GenerarDocumento({ empleadoId, categoria, alCerrar }: { 
               </div>
             )}
           </>}
-          <Casilla etiqueta="Guardar una copia en su expediente" checked={guardar} onChange={setGuardar} />
+          <SelectorFirma valor={firma} onChange={(m) => {
+            setFirma(m);
+            if (m !== 'ninguna' && campos?.extras.includes('firma_nombre') && !extras.firma_nombre) setExtras({ ...extras, firma_nombre: yo?.nombre ?? '' });
+          }} />
+          {!solicitudId && <Casilla etiqueta="Guardar una copia en su expediente" checked={guardar} onChange={setGuardar} />}
           {error && <Aviso>{error}</Aviso>}
           {listo && <Aviso tipo="exito">{listo}</Aviso>}
           <Boton cargando={enviando} disabled={!campos}><FileDown className="size-4" />Generar y descargar (Word)</Boton>

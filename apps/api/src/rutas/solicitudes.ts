@@ -259,18 +259,31 @@ solicitudes.get('/:id', async (c) => {
   return c.json(await conEmpresa(empresaDe(u), async (tx) => {
     const s = await puedeVerSolicitud(tx, u, c.req.param('id'));
     const fila = await una<Record<string, unknown>>(tx, `select ${COLS_LISTA}, p.requiere_evidencia, p.saldo_concepto, p.saldo_signo, p.tiempo_min_horas,
-      p.tiempo_max_horas, p.categoria, e.cargo, un.nombre as unidad_nombre ${FROM_LISTA} left join unidades un on un.id = e.unidad_id where s.id = $1`, [s.id]);
+      p.tiempo_max_horas, p.categoria, p.codigo as proceso_codigo, e.cargo, un.nombre as unidad_nombre ${FROM_LISTA} left join unidades un on un.id = e.unidad_id where s.id = $1`, [s.id]);
     const eventos = await varias(tx, `select ev.id, ev.paso, ev.paso_nombre, ev.accion, ev.comentario, ev.fecha, us.nombre as usuario
       from solicitud_eventos ev left join usuarios us on us.id = ev.usuario_id where ev.solicitud_id = $1 order by ev.fecha, ev.id`, [s.id]);
-    const documentos = await varias(tx, `select d.id, d.categoria, d.nombre, d.tipo_mime, d.tamano, d.creado, us.nombre as subido_por
-      from documentos d left join usuarios us on us.id = d.subido_por where d.solicitud_id = $1 order by d.creado`, [s.id]);
+    const documentos = await varias(tx, `select d.id, d.categoria, d.nombre, d.tipo_mime, d.tamano, d.creado, us.nombre as subido_por,
+           f.codigo as firma_codigo, f.tipo as firma_tipo, f.firmante_nombre
+      from documentos d left join lateral (select codigo, tipo, firmante_nombre from firmas_documento x
+        where x.documento_id = d.id and x.anulado is null order by x.firmado desc limit 1) f on true left join usuarios us on us.id = d.subido_por where d.solicitud_id = $1 order by d.creado`, [s.id]);
     const aprobadores = await varias(tx, 'select nombre from usuarios where id = any($1)', [s.aprobadores]);
     const saldos = fila!.saldo_concepto ? await calcularSaldos(tx, u.empresa_id!, s.empleado_id) : null;
     const esVacaciones = fila!.saldo_concepto === 'vacaciones' && fila!.saldo_signo === -1;
-    const resolucion = esVacaciones ? await una(tx, `select r.numero, r.fecha, r.documento_id, r.validado, us.nombre as validado_por
-      from resoluciones r left join usuarios us on us.id = r.validado_por where r.solicitud_id = $1`, [s.id]) : null;
+    const resolucion = esVacaciones ? await una(tx, `select r.numero, r.fecha, r.documento_id, r.validado, us.nombre as validado_por,
+           f.codigo as firma_codigo, f.tipo as firma_tipo
+      from resoluciones r left join usuarios us on us.id = r.validado_por
+      left join firmas_documento f on f.documento_id = r.documento_id and f.anulado is null where r.solicitud_id = $1`, [s.id]) : null;
+    // Nadie emite documentos de su propia solicitud, salvo que no haya en la empresa otra persona que pueda hacerlo
+    const propia = s.empleado_id === u.empleado_id;
+    const otroPuede = async (roles: string[]) => !!(await una(tx, `select 1 from usuarios where empresa_id = app_empresa() and activo and id <> $1
+      and rol = any($2) and empleado_id is distinct from $3 limit 1`, [u.id, roles, s.empleado_id]));
+    const vigente = !['rechazada', 'anulada'].includes(String(fila!.estado));
+    const puedoResolucion = esVacaciones && puede(u, 'empleados.gestionar') && (!propia || !(await otroPuede(['admin', 'rrhh'])));
+    const puedoDocumento = fila!.categoria === 'documento' && vigente && puede(u, 'documentos.gestionar') && u.modulos.includes('documentos')
+      && (!propia || !(await otroPuede(['admin', 'rrhh', 'planilla'])));
     return {
-      resolucion, puedo_resolucion: esVacaciones && puede(u, 'empleados.gestionar') && s.empleado_id !== u.empleado_id,
+      resolucion, puedo_resolucion: puedoResolucion,
+      puedo_documento: puedoDocumento, modelo_categoria: fila!.proceso_codigo === 'cert_horario' ? 'horario' : 'certificacion',
       ...fila, eventos, documentos, aprobadores: aprobadores.map((a) => a.nombre),
       puedo_decidir: s.estado === 'pendiente' && s.aprobadores.includes(u.id),
       soy_solicitante: s.empleado_id === u.empleado_id, saldos,

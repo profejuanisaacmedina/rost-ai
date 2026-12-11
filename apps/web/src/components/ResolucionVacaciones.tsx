@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react';
 import { abrirDocumento, api, descargar } from '../lib/api';
 import { fechaHora } from '../lib/formato';
 import { AreaTexto, Aviso, Boton, Campo, Cargando, Entrada, Modal, Selector } from './ui';
+import { DistintivoFirma, SelectorFirma, type ModoFirma } from './Firma';
+import { useSesion } from '../lib/sesion';
 
 type Campos = Record<string, any>;
 
@@ -23,6 +25,7 @@ export function TarjetaResolucion({ solicitudId, resolucion, puedo, alCambiar }:
             {resolucion ? (
               <p className="text-sm text-slate-600">
                 No.{resolucion.numero} · validada por {resolucion.validado_por ?? '—'} el {fechaHora(resolucion.validado)}
+                <DistintivoFirma codigo={resolucion.firma_codigo} tipo={resolucion.firma_tipo} />
               </p>
             ) : <p className="text-sm text-slate-600">Aún no se ha generado. Revísala y valídala antes de cerrar la solicitud.</p>}
           </div>
@@ -40,6 +43,7 @@ export function TarjetaResolucion({ solicitudId, resolucion, puedo, alCambiar }:
 }
 
 function FormResolucion({ solicitudId, alCerrar }: { solicitudId: string; alCerrar: (ok: boolean) => void }) {
+  const { yo } = useSesion();
   const [info, setInfo] = useState<any>(null);
   const [c, setC] = useState<Campos | null>(null);
   const [error, setError] = useState('');
@@ -103,6 +107,11 @@ function FormResolucion({ solicitudId, alCerrar }: { solicitudId: string; alCerr
             <Campo etiqueta="Copias (una por línea)" className="sm:col-span-2"><AreaTexto rows={3} value={c.copias ?? ''} onChange={set('copias')} /></Campo>
             <Campo etiqueta="Iniciales"><Entrada value={c.iniciales ?? ''} onChange={set('iniciales')} placeholder="JS/ if" /></Campo>
           </div>
+          <SelectorFirma valor={(c.firma ?? 'ninguna') as ModoFirma}
+            onChange={(m) => setC({ ...c, firma: m, firmante_nombre: m !== 'ninguna' && !c.firmante_nombre ? yo?.nombre ?? '' : c.firmante_nombre })} />
+          {c.firma && c.firma !== 'ninguna' && c.firmante_nombre && yo?.nombre && !c.firmante_nombre.toLowerCase().includes(yo.nombre.toLowerCase().split(' ')[0]) && (
+            <Aviso>La resolución dice que la firma <b>{c.firmante_nombre}</b>, pero la firmarás tú (<b>{yo.nombre}</b>). Si debe firmarla otra persona, que entre con su cuenta y la valide ella.</Aviso>
+          )}
           <p className="text-xs text-slate-500">La firma, el cargo, el fundamento y las copias se recuerdan para la próxima resolución.</p>
           {error && <Aviso>{error}</Aviso>}
           <div className="flex flex-wrap gap-2">

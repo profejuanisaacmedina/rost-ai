@@ -133,3 +133,16 @@ publico.post('/carnet/:token/evaluar', async (c) => {
     values ($1, $2, $3, $4, $5, $6, $7)`, [e.empresa_id, e.id, r.data.puntuacion, r.data.comentario, r.data.nombre, r.data.contacto, ip]));
   return c.json({ ok: true });
 });
+
+// ------------------------------------------------------------------ Verificación pública de documentos firmados (QR)
+publico.get('/firma/:codigo', async (c) => {
+  const codigo = c.req.param('codigo').toUpperCase();
+  if (!/^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/.test(codigo)) return c.json({ error: 'El código de verificación no es válido.' }, 404);
+  const f = await comoSistema((tx) => una(tx, `
+    select f.codigo, f.tipo, f.titulo, f.firmante_nombre, f.firmante_cargo, f.firmado, f.huella, f.anulado, f.motivo_anulacion,
+           em.nombre as empresa, nullif(trim(coalesce(e.nombres, '') || ' ' || coalesce(e.apellidos, '')), '') as titular
+      from firmas_documento f join empresas em on em.id = f.empresa_id left join empleados e on e.id = f.empleado_id
+     where f.codigo = $1`, [codigo]));
+  if (!f) return c.json({ error: 'No existe ningún documento firmado con este código.' }, 404);
+  return c.json(f);
+});

@@ -12,6 +12,7 @@ import { conEmpresa, una, varias, type Tx } from '../lib/db.js';
 import { almacen, decodificarDocumento } from '../lib/almacen.js';
 import { cuerpo, error, texto, textoOpc } from '../lib/http.js';
 import { enLetras } from '../lib/planilla.js';
+import { aplicarFirma, modoFirma, prepararFirma, registrarFirma, textoVerificacion, valoresFirma } from '../lib/firma.js';
 
 export const documentos = new Hono<Vars>();
 documentos.use('*', requiereSesion, requiereModulo('documentos'), requierePermiso('documentos.gestionar'));
@@ -31,6 +32,10 @@ export const VARIABLES: Record<string, string> = {
   salario: 'Salario mensual (B/. 0.00)', salario_letras: 'Salario en letras', frecuencia_pago: 'Frecuencia de pago', forma_pago: 'Forma de pago',
   tipo_trabajador: 'Planilla o servicios profesionales',
   fecha_hoy: 'Fecha de hoy (texto)', fecha_hoy_corta: 'Fecha de hoy (dd/mm/aaaa)', ciudad: 'Ciudad (Panamá)',
+  firma: 'Imagen de la firma de quien firma (si se firma el documento; sin esta variable va antes del nombre del firmante)',
+  firma_qr: 'Código QR de la firma digital (sin esta variable va al final del documento)',
+  firma_verificacion: 'Texto de la firma digital: quién firmó, código y dirección para verificar',
+  firma_codigo: 'Código de verificación de la firma digital',
 };
 const DIAS = ['', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
 
@@ -208,30 +213,56 @@ documentos.post('/plantillas/:id/generar', async (c) => {
   const u = c.get('usuario');
   const d = await cuerpo(c, z.object({
     empleado_id: z.string().uuid(), extras: z.record(z.string().max(60), z.string().max(2000)).default({}), guardar: z.boolean().default(false),
+    firma: modoFirma,
+    // Respuesta a una solicitud (p. ej. certificación de trabajo): queda adjunta a la solicitud y en el expediente
+    solicitud_id: z.string().uuid().nullish(),
   }));
+  if (d.solicitud_id) d.guardar = true;
   const r = await conEmpresa(empresaDe(u), async (tx) => {
     const p = await una<{ nombre: string; categoria: string; archivo: string }>(tx, 'select nombre, categoria, archivo from plantillas_documento where id = $1 and activo', [c.req.param('id')]);
     if (!p) throw error(404, 'Modelo no encontrado.');
     const modelo = await almacen.leer(p.archivo);
     if (!modelo) throw error(404, 'No se encontró el archivo del modelo.');
-    const valores = { ...d.extras, ...(await datosEmpleado(tx, u, d.empleado_id)) };
+    const valores: Record<string, string> = { ...d.extras, ...(await datosEmpleado(tx, u, d.empleado_id)) };
+    let sol: { id: string; numero: number } | null = null;
+    if (d.solicitud_id) {
+      sol = await una<{ id: string; numero: number }>(tx, `select s.id, s.numero from solicitudes s join procesos p on p.id = s.proceso_id
+        where s.id = $1 and s.empleado_id = $2 and p.categoria = 'documento' and s.estado not in ('rechazada', 'anulada')`, [d.solicitud_id, d.empleado_id]);
+      if (!sol) throw error(400, 'La solicitud no es de un documento o ya no está vigente.');
+    }
+    const firma = await prepararFirma(tx, u.id, d.firma);
+    const hoy = (await una<{ hoy: string }>(tx, 'select current_date::text as hoy'))!.hoy;
+    const cargoFirmante = d.extras.firma_cargo || null;
+    const verificacion = firma ? textoVerificacion({ firmante: u.nombre, cargo: cargoFirmante, fecha: hoy, codigo: firma.codigo }) : '';
+    Object.assign(valores, valoresFirma(d.firma, verificacion, firma?.codigo ?? ''));
     let salida: Buffer;
     try {
       const doc = new Docxtemplater(new PizZip(modelo), { paragraphLoop: true, linebreaks: true, delimiters: { start: '{{', end: '}}' }, nullGetter: () => '' });
       doc.render(valores);
       salida = doc.getZip().generate({ type: 'nodebuffer', compression: 'DEFLATE' }) as Buffer;
     } catch { throw error(400, 'No se pudo llenar el modelo: revisa sus variables.'); }
+    if (firma && d.firma && d.firma !== 'ninguna') {
+      salida = await aplicarFirma(salida, { modo: d.firma, imagen: firma.imagen, codigo: firma.codigo, texto: verificacion, ancla: d.extras.firma_nombre || u.nombre });
+    }
     const persona = valores.nombre_completo;
     const nombre = `${p.nombre} - ${persona}`;
     let documentoId: string | null = null;
     if (d.guardar) {
       const clave = await almacen.guardar(`${u.empresa_id}/documentos/${d.empleado_id}`, salida, 'docx');
-      const x = await una<{ id: string }>(tx, `insert into documentos (empresa_id, empleado_id, categoria, nombre, archivo, tipo_mime, tamano, subido_por)
-        values ($1, $2, $3, $4, $5, $6, $7, $8) returning id`,
-        [u.empresa_id, d.empleado_id, p.categoria === 'contrato' ? 'contratacion' : 'personal', nombre, clave, MIME_DOCX, salida.length, u.id]);
+      const x = await una<{ id: string }>(tx, `insert into documentos (empresa_id, empleado_id, solicitud_id, categoria, nombre, archivo, tipo_mime, tamano, subido_por)
+        values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning id`,
+        [u.empresa_id, d.empleado_id, sol?.id ?? null, sol ? 'respuesta' : p.categoria === 'contrato' ? 'contratacion' : 'personal', nombre.slice(0, 200), clave, MIME_DOCX, salida.length, u.id]);
       documentoId = x!.id;
     }
-    await auditar(tx, c, u, 'generar_documento', 'empleado', d.empleado_id, { modelo: p.nombre, guardado: d.guardar });
+    if (firma && d.firma && d.firma !== 'ninguna') {
+      await registrarFirma(tx, { codigo: firma.codigo, modo: d.firma, documentoId, solicitudId: sol?.id ?? null, empleadoId: d.empleado_id,
+        titulo: nombre, firmanteId: u.id, firmanteNombre: u.nombre, firmanteCargo: cargoFirmante, archivo: salida });
+    }
+    if (sol) {
+      await tx.query(`insert into solicitud_eventos (empresa_id, solicitud_id, paso, paso_nombre, usuario_id, accion, comentario)
+        values (app_empresa(), $1, null, null, $2, 'documento', $3)`, [sol.id, u.id, `Emitió el documento «${p.nombre}»${firma ? ' firmado' : ''}`]);
+    }
+    await auditar(tx, c, u, 'generar_documento', 'empleado', d.empleado_id, { modelo: p.nombre, guardado: d.guardar, firma: d.firma, solicitud: sol?.numero ?? null });
     return { salida, nombre, documentoId };
   });
   return c.body(new Uint8Array(r.salida), 200, {
