@@ -62,17 +62,20 @@ function FormEntidad({ e, bancos, alCerrar }: { e: any; bancos: any[]; alCerrar:
   const [d, setD] = useState({
     tipo: e.tipo ?? 'financiera', nombre: e.nombre ?? '', ruc: e.ruc ?? '', ruta_ach: e.ruta_ach ?? '', banco_id: e.banco_id ?? '',
     tipo_cuenta: e.tipo_cuenta ?? '', cuenta: e.cuenta ?? '', contacto: e.contacto ?? '', nota: e.nota ?? '', activo: e.activo ?? true,
+    clave_descuento: e.clave_descuento ?? '', subclave_descuento: e.subclave_descuento ?? '',
   });
   const [error, setError] = useState('');
   const set = (k: keyof typeof d) => (ev: { target: { value: string } }) => setD({ ...d, [k]: ev.target.value });
   async function enviar(ev: FormEvent) {
     ev.preventDefault(); setError('');
     const datos = { ...d, ruc: d.ruc || null, ruta_ach: d.ruta_ach || null, banco_id: d.banco_id || null, tipo_cuenta: d.tipo_cuenta || null,
-      cuenta: d.cuenta || null, contacto: d.contacto || null, nota: d.nota || null };
+      cuenta: d.cuenta || null, contacto: d.contacto || null, nota: d.nota || null,
+      clave_descuento: d.clave_descuento || null, subclave_descuento: d.subclave_descuento || null };
     try { if (e.id) await api.put(`/planilla/entidades/${e.id}`, datos); else await api.post('/planilla/entidades', datos); alCerrar(true); }
     catch (err) { setError((err as Error).message); }
   }
   const esBanco = d.tipo === 'banco';
+  const publico = useSesion().yo?.empresa?.sector === 'publico';
   return (
     <Modal abierto titulo={e.id ? `Editar ${e.nombre}` : 'Nueva entidad'} alCerrar={() => alCerrar(false)}>
       <form onSubmit={enviar} className="space-y-4">
@@ -92,6 +95,12 @@ function FormEntidad({ e, bancos, alCerrar }: { e: any; bancos: any[]; alCerrar:
               <Entrada placeholder="Número de cuenta" inputMode="numeric" value={d.cuenta} onChange={set('cuenta')} />
             </div>
             <p className="mt-2 text-xs text-slate-500">Con cuenta, el archivo ACH puede incluir el pago a esta entidad. Se guarda cifrada.</p>
+          </div>
+        )}
+        {publico && !esBanco && (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Campo etiqueta="Clave de descuento (Contraloría)" ayuda="Hasta 8 caracteres"><Entrada maxLength={8} value={d.clave_descuento} onChange={set('clave_descuento')} /></Campo>
+            <Campo etiqueta="Subclave de descuento"><Entrada maxLength={8} value={d.subclave_descuento} onChange={set('subclave_descuento')} /></Campo>
           </div>
         )}
         <Campo etiqueta="Contacto (opcional)"><Entrada value={d.contacto} onChange={set('contacto')} placeholder="Persona, teléfono o correo" /></Campo>

@@ -1,5 +1,6 @@
-import { AlertTriangle, ArrowLeft, Ban, CheckCircle2, Clock, FileSpreadsheet, FileText, Landmark, Lock, Printer, RefreshCw, Trash2, Unlock, UserPlus, Wallet } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Ban, CheckCircle2, Clock, FileArchive, FileSpreadsheet, FileText, Landmark, Lock, Printer, RefreshCw, Trash2, Unlock, UserPlus, Wallet } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
+import { ModalPagoAdicional } from './PagoAdicional';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Comprobante, dinero, imprimir, NOMBRE_ENTIDAD, NOMBRE_ESTADO, NOMBRE_FRECUENCIA, NOMBRE_TIPO_PLANILLA } from '../../components/Planilla';
 import { Aviso, Boton, Campo, Cargando, cn, Encabezado, Entrada, Indicador, Insignia, Modal, Selector, Tarjeta } from '../../components/ui';
@@ -16,9 +17,10 @@ export default function Planilla() {
   const [error, setError] = useState('');
   const [ocupado, setOcupado] = useState('');
   const [renglon, setRenglon] = useState<string | null>(null);
-  const [modal, setModal] = useState<'ach' | 'cheques' | 'agregar' | 'contraloria' | null>(null);
+  const [modal, setModal] = useState<'ach' | 'cheques' | 'agregar' | 'contraloria' | 'adicional' | null>(null);
   const { yo } = useSesion();
   const contraloria = yo?.empresa?.tipo_estatal === 'descentralizada';
+  const sectorPublico = yo?.empresa?.sector === 'publico';
   const [buscar, setBuscar] = useState('');
   const cargar = () => api.get(`/planilla/planillas/${id}`).then(setD).catch((e) => setError(e.message));
   useEffect(() => { cargar(); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -73,6 +75,7 @@ export default function Planilla() {
           {pagable && aprueba && !contraloria && <Boton variante="secundario" onClick={() => setModal('ach')}><Landmark className="size-4" />Archivo ACH</Boton>}
           {pagable && aprueba && !contraloria && cheques > 0 && <Boton variante="secundario" onClick={() => setModal('cheques')}><Wallet className="size-4" />Cheques ({cheques})</Boton>}
           {pagable && aprueba && contraloria && <Boton variante="secundario" onClick={() => setModal('contraloria')}><Landmark className="size-4" />Contraloría</Boton>}
+          {sectorPublico && aprueba && p.estado !== 'anulada' && <Boton variante="secundario" onClick={() => setModal('adicional')} title="Archivos AUDITO, PLANILLA, DESCUENT y PARTIDA"><FileArchive className="size-4" />Pago adicional (Contraloría)</Boton>}
           <Boton variante="secundario" onClick={comprobantes}><Printer className="size-4" />Comprobantes</Boton>
           <Boton variante="secundario" onClick={() => descargar(`/planilla/planillas/${id}/excel`).catch((e) => alert(e.message))}><FileSpreadsheet className="size-4" />Excel</Boton>
           {(borrador || p.estado === 'aprobada') && aprueba && (
@@ -138,6 +141,7 @@ export default function Planilla() {
 
       {renglon && <Renglon planilla={p} renglonId={renglon} editable={gestiona} alCerrar={(cambio) => { setRenglon(null); if (cambio) cargar(); }} />}
       {modal === 'ach' && <ModalAch planillaId={id!} alCerrar={() => setModal(null)} />}
+      {modal === 'adicional' && <ModalPagoAdicional planillaId={id!} tipo={p.tipo} descripcion={p.descripcion} aprobada={pagable} alCerrar={() => setModal(null)} />}
       {modal === 'contraloria' && <ModalContraloria planillaId={id!} alCerrar={() => { setModal(null); cargar(); }} />}
       {modal === 'cheques' && <ModalCheques planillaId={id!} alCerrar={() => { setModal(null); cargar(); }} />}
       {modal === 'agregar' && <AgregarPersona planillaId={id!} presentes={d.renglones.map((r: any) => r.empleado_id)} alCerrar={(c) => { setModal(null); if (c) cargar(); }} />}

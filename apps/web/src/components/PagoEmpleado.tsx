@@ -4,10 +4,12 @@ import { Link } from 'react-router-dom';
 import { dinero, NOMBRE_ENTIDAD, NOMBRE_ESTADO } from './Planilla';
 import { Aviso, Boton, Campo, Cargando, Casilla, cn, Entrada, Insignia, Modal, Selector, Tarjeta } from './ui';
 import { api } from '../lib/api';
+import { useSesion } from '../lib/sesion';
 import { fechaCorta, hoyISO } from '../lib/formato';
 
 const VACIO = { tipo_trabajador: 'planilla', tipo_salario: 'fijo', salario: '', sobresueldo: '0', horas_mes: '208', frecuencia: 'quincenal', forma_pago: 'ach',
-  banco_id: '', tipo_cuenta: 'ahorro', cuenta: '', exento_isr: false, retencion_pct: '0' };
+  banco_id: '', tipo_cuenta: 'ahorro', cuenta: '', exento_isr: false, retencion_pct: '0',
+  unidad_planilla: '', partida: '', clave_renta: 'A', dependientes: '0' };
 
 /** Pestaña "Pago" del empleado: salario, forma de pago, cuenta, descuentos automáticos e historial. */
 export default function PagoEmpleado({ empleadoId, editable }: { empleadoId: string; editable: boolean }) {
@@ -16,6 +18,7 @@ export default function PagoEmpleado({ empleadoId, editable }: { empleadoId: str
   const [bancos, setBancos] = useState<any[]>([]);
   const [msg, setMsg] = useState<{ tipo: 'exito' | 'error'; texto: string } | null>(null);
   const [descuento, setDescuento] = useState<any | null>(null);
+  const publico = useSesion().yo?.empresa?.sector === 'publico';
   const cargar = () => api.get(`/planilla/empleados/${empleadoId}/pago`).then((x) => {
     setD(x);
     if (x.pago) setF(Object.fromEntries(Object.keys(VACIO).map((k) => [k, x.pago[k] === null || x.pago[k] === undefined ? (VACIO as any)[k] : typeof x.pago[k] === 'number' ? String(x.pago[k]) : x.pago[k]])) as typeof VACIO);
@@ -27,6 +30,7 @@ export default function PagoEmpleado({ empleadoId, editable }: { empleadoId: str
     try {
       await api.put(`/planilla/empleados/${empleadoId}/pago`, {
         ...f, salario: Number(f.salario), sobresueldo: Number(f.sobresueldo || 0), horas_mes: Number(f.horas_mes), retencion_pct: Number(f.retencion_pct),
+        dependientes: Number(f.dependientes || 0), clave_renta: f.clave_renta || 'A',
         banco_id: f.forma_pago === 'ach' ? f.banco_id || null : null, tipo_cuenta: f.forma_pago === 'ach' ? f.tipo_cuenta : null, cuenta: f.forma_pago === 'ach' ? f.cuenta || null : null,
       });
       setMsg({ tipo: 'exito', texto: 'Datos de pago guardados.' }); cargar();
@@ -80,6 +84,17 @@ export default function PagoEmpleado({ empleadoId, editable }: { empleadoId: str
               )}
               {f.forma_pago === 'ach' && <p className="mt-2 text-xs text-slate-500">La cuenta se guarda cifrada y solo la ve quien gestiona la planilla.</p>}
             </div>
+            {publico && (
+              <div className="rounded-lg border border-slate-200 p-3">
+                <p className="mb-2 text-sm font-medium text-slate-700">Pago adicional (Contraloría)</p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Campo etiqueta="Unidad (planilla)" ayuda="Hasta 5 dígitos. Vacío: la de la institución."><Entrada inputMode="numeric" maxLength={5} value={f.unidad_planilla} onChange={set('unidad_planilla')} /></Campo>
+                  <Campo etiqueta="Partida presupuestaria" ayuda="Tipo, programa, fuente, subprograma, actividad y objeto (12 dígitos), p. ej. 1.0.111.01.01.001"><Entrada value={f.partida} onChange={set('partida')} /></Campo>
+                  <Campo etiqueta="Clave de renta" ayuda="Letra de la declaración de renta (A, B, C…)."><Entrada maxLength={1} value={f.clave_renta} onChange={set('clave_renta')} className="w-20 uppercase" /></Campo>
+                  <Campo etiqueta="Dependientes"><Entrada type="number" min="0" max="99" value={f.dependientes} onChange={set('dependientes')} className="w-24" /></Campo>
+                </div>
+              </div>
+            )}
             {msg && <Aviso tipo={msg.tipo}>{msg.texto}</Aviso>}
             {editable && <Boton>Guardar datos de pago</Boton>}
           </fieldset>

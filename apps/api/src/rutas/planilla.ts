@@ -56,12 +56,14 @@ const entidadEsquema = z.object({
   ruta_ach: z.string().trim().max(15).regex(/^\d*$/, 'La ruta ACH solo lleva números').nullish().transform((v) => v || null),
   banco_id: uuidOpc, tipo_cuenta: z.enum(['ahorro', 'corriente']).nullish().transform((v) => v ?? null), cuenta: soloDigitos,
   contacto: textoOpc(200), nota: textoOpc(500), activo: z.boolean().default(true),
+  clave_descuento: textoOpc(8), subclave_descuento: textoOpc(8),   // claves del acreedor en la Contraloría
 });
 
 planilla.get('/entidades', ver, async (c) => {
   const u = c.get('usuario');
   const filas = await conEmpresa(empresaDe(u), (tx) => varias<{ cuenta: Buffer | null } & Record<string, unknown>>(tx, `
     select en.id, en.tipo, en.nombre, en.ruc, en.ruta_ach, en.banco_id, b.nombre as banco, en.tipo_cuenta, en.cuenta, en.contacto, en.nota, en.activo,
+           en.clave_descuento, en.subclave_descuento,
            (select count(*) from descuentos_recurrentes d where d.entidad_id = en.id and d.activo)::int as descuentos_activos,
            (select count(*) from empleado_pago p where p.banco_id = en.id)::int as empleados
       from entidades en left join entidades b on b.id = en.banco_id order by en.tipo, en.nombre`));
@@ -71,9 +73,11 @@ planilla.post('/entidades', gestiona, async (c) => {
   const u = c.get('usuario');
   const d = await cuerpo(c, entidadEsquema);
   const r = await conEmpresa(empresaDe(u), async (tx) => {
-    const x = await una<{ id: string }>(tx, `insert into entidades (empresa_id, tipo, nombre, ruc, ruta_ach, banco_id, tipo_cuenta, cuenta, contacto, nota, activo)
-      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) on conflict (empresa_id, tipo, nombre) do nothing returning id`,
-      [u.empresa_id, d.tipo, d.nombre, d.ruc, d.ruta_ach, d.banco_id, d.tipo_cuenta, d.cuenta ? cifrar(d.cuenta) : null, d.contacto, d.nota, d.activo]);
+    const x = await una<{ id: string }>(tx, `insert into entidades (empresa_id, tipo, nombre, ruc, ruta_ach, banco_id, tipo_cuenta, cuenta, contacto, nota, activo,
+        clave_descuento, subclave_descuento)
+      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) on conflict (empresa_id, tipo, nombre) do nothing returning id`,
+      [u.empresa_id, d.tipo, d.nombre, d.ruc, d.ruta_ach, d.banco_id, d.tipo_cuenta, d.cuenta ? cifrar(d.cuenta) : null, d.contacto, d.nota, d.activo,
+        d.clave_descuento, d.subclave_descuento]);
     if (!x) throw error(409, 'Ya existe una entidad de ese tipo con ese nombre.');
     await auditar(tx, c, u, 'crear', 'entidad', x.id, { tipo: d.tipo, nombre: d.nombre });
     return x;
@@ -85,8 +89,9 @@ planilla.put('/entidades/:id', gestiona, async (c) => {
   const d = await cuerpo(c, entidadEsquema);
   await conEmpresa(empresaDe(u), async (tx) => {
     const r = await tx.query(`update entidades set tipo = $2, nombre = $3, ruc = $4, ruta_ach = $5, banco_id = $6, tipo_cuenta = $7, cuenta = $8,
-      contacto = $9, nota = $10, activo = $11 where id = $1`,
-      [c.req.param('id'), d.tipo, d.nombre, d.ruc, d.ruta_ach, d.banco_id, d.tipo_cuenta, d.cuenta ? cifrar(d.cuenta) : null, d.contacto, d.nota, d.activo]);
+      contacto = $9, nota = $10, activo = $11, clave_descuento = $12, subclave_descuento = $13 where id = $1`,
+      [c.req.param('id'), d.tipo, d.nombre, d.ruc, d.ruta_ach, d.banco_id, d.tipo_cuenta, d.cuenta ? cifrar(d.cuenta) : null, d.contacto, d.nota, d.activo,
+        d.clave_descuento, d.subclave_descuento]);
     if (!r.rowCount) throw error(404, 'Entidad no encontrada.');
     await auditar(tx, c, u, 'editar', 'entidad', c.req.param('id'), { tipo: d.tipo, nombre: d.nombre });
   });
@@ -143,6 +148,11 @@ const pagoEsquema = z.object({
   frecuencia: z.enum(['semanal', 'quincenal', 'mensual']), forma_pago: z.enum(['ach', 'cheque', 'efectivo']),
   banco_id: uuidOpc, tipo_cuenta: z.enum(['ahorro', 'corriente']).nullish().transform((v) => v ?? null), cuenta: soloDigitos,
   exento_isr: z.boolean().default(false), retencion_pct: z.number().min(0).max(100).default(0),
+  // Contraloría (sector público)
+  unidad_planilla: z.string().trim().regex(/^\d{0,5}$/, 'Unidad (planilla): hasta 5 dígitos').nullish().transform((v) => v || null),
+  partida: z.string().trim().max(30).regex(/^[\d .-]*$/, 'Partida: solo números (puede llevar puntos o guiones)').nullish().transform((v) => v || null),
+  clave_renta: z.string().trim().toUpperCase().regex(/^[A-Z]$/, 'Clave de renta: una letra').default('A'),
+  dependientes: z.number().int().min(0).max(99).default(0),
 }).refine((x) => x.forma_pago !== 'ach' || (x.banco_id && x.tipo_cuenta && x.cuenta), { message: 'Para pagar por ACH indica el banco, el tipo y el número de cuenta.' });
 
 planilla.get('/empleados/:id/pago', ver, async (c) => {
@@ -170,14 +180,16 @@ planilla.put('/empleados/:id/pago', gestiona, async (c) => {
   await conEmpresa(empresaDe(u), async (tx) => {
     if (!(await una(tx, 'select 1 from empleados where id = $1', [c.req.param('id')]))) throw error(404, 'Empleado no encontrado.');
     await tx.query(`insert into empleado_pago (empleado_id, empresa_id, tipo_trabajador, tipo_salario, salario, horas_mes, frecuencia, forma_pago,
-        banco_id, tipo_cuenta, cuenta, exento_isr, retencion_pct, sobresueldo)
-      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+        banco_id, tipo_cuenta, cuenta, exento_isr, retencion_pct, sobresueldo, unidad_planilla, partida, clave_renta, dependientes)
+      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
       on conflict (empleado_id) do update set tipo_trabajador = excluded.tipo_trabajador, tipo_salario = excluded.tipo_salario, salario = excluded.salario,
         horas_mes = excluded.horas_mes, frecuencia = excluded.frecuencia, forma_pago = excluded.forma_pago, banco_id = excluded.banco_id,
         tipo_cuenta = excluded.tipo_cuenta, cuenta = excluded.cuenta, exento_isr = excluded.exento_isr, retencion_pct = excluded.retencion_pct,
-        sobresueldo = excluded.sobresueldo, actualizado = now()`,
+        sobresueldo = excluded.sobresueldo, unidad_planilla = excluded.unidad_planilla, partida = excluded.partida,
+        clave_renta = excluded.clave_renta, dependientes = excluded.dependientes, actualizado = now()`,
       [c.req.param('id'), u.empresa_id, d.tipo_trabajador, d.tipo_salario, d.salario, d.horas_mes, d.frecuencia, d.forma_pago,
-        d.forma_pago === 'ach' ? d.banco_id : d.banco_id ?? null, d.tipo_cuenta, d.cuenta ? cifrar(d.cuenta) : null, d.exento_isr, d.retencion_pct, d.sobresueldo]);
+        d.forma_pago === 'ach' ? d.banco_id : d.banco_id ?? null, d.tipo_cuenta, d.cuenta ? cifrar(d.cuenta) : null, d.exento_isr, d.retencion_pct, d.sobresueldo,
+        d.unidad_planilla, d.partida, d.clave_renta, d.dependientes]);
     // Sin el número de cuenta en la auditoría
     await auditar(tx, c, u, 'editar', 'empleado_pago', c.req.param('id'), { ...d, cuenta: mascara(d.cuenta) });
   });

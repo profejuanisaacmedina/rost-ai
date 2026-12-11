@@ -5,8 +5,9 @@ import { AreaTexto, Aviso, Boton, Campo, Cargando, Casilla, cn, Encabezado, Entr
 import { api, blobUrl, imagenComoDataUrl } from '../../lib/api';
 import { Cheque, EJEMPLO, NOMBRE_CAMPO, type CampoCheque, type FormatoCheque } from '../../components/Cheque';
 import { useSesion } from '../../lib/sesion';
+import { ConfigContraloria } from './PagoAdicional';
 
-type Pestana = 'tasas' | 'conceptos' | 'formatos' | 'cheques';
+type Pestana = 'tasas' | 'conceptos' | 'formatos' | 'cheques' | 'contraloria';
 
 export default function ConfiguracionPlanilla() {
   const [p, setP] = useState<Pestana>('tasas');
@@ -14,7 +15,7 @@ export default function ConfiguracionPlanilla() {
     <>
       <Encabezado titulo="Configuración de planilla" descripcion="Tasas de ley, conceptos de ingreso y descuento, y formatos de los archivos para el banco." />
       <div className="mb-5 flex gap-1 border-b border-slate-200">
-        {([['tasas', 'Tasas e impuesto'], ['conceptos', 'Conceptos'], ['formatos', 'Formatos bancarios (ACH)'], ['cheques', 'Cheques']] as const).map(([k, t]) => (
+        {([['tasas', 'Tasas e impuesto'], ['conceptos', 'Conceptos'], ['formatos', 'Formatos bancarios (ACH)'], ['cheques', 'Cheques'], ['contraloria', 'Contraloría']] as const).map(([k, t]) => (
           <button key={k} onClick={() => setP(k)} className={cn('-mb-px border-b-2 px-4 py-2 text-sm font-medium', p === k ? 'border-blue-700 text-blue-800' : 'border-transparent text-slate-500 hover:text-slate-700')}>{t}</button>
         ))}
       </div>
@@ -22,6 +23,7 @@ export default function ConfiguracionPlanilla() {
       {p === 'conceptos' && <Conceptos />}
       {p === 'formatos' && <Formatos />}
       {p === 'cheques' && <ModelosCheque />}
+      {p === 'contraloria' && <ConfigContraloria />}
     </>
   );
 }
