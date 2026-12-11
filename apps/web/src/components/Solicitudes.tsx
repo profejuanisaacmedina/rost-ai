@@ -2,6 +2,7 @@ import { ArrowRight, Check, CircleSlash, Clock, FileText, Paperclip, User, X } f
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { abrirDocumento, api, archivoComoDataUrl, TIPOS_DOCUMENTO } from '../lib/api';
 import { fechaCorta, fechaHora, hora12 } from '../lib/formato';
+import { TarjetaResolucion } from './ResolucionVacaciones';
 import { AreaTexto, Aviso, Boton, Campo, Cargando, cn, Entrada, Insignia, Modal, Selector, Tabla, Td } from './ui';
 
 export const ESTADO_SOLICITUD: Record<string, ['ambar' | 'verde' | 'rojo' | 'gris', string]> = {
@@ -271,6 +272,10 @@ export function DetalleSolicitud({ id, alCerrar }: { id: string; alCerrar: (camb
             )}
             <div className="sm:col-span-3"><dt className="text-slate-500">Motivo</dt><dd className="whitespace-pre-wrap">{s.motivo}</dd></div>
           </dl>
+          {(s.resolucion || (s.puedo_resolucion && !['rechazada', 'anulada'].includes(s.estado))) && (
+            <TarjetaResolucion solicitudId={s.id} resolucion={s.resolucion} puedo={s.puedo_resolucion && !['rechazada', 'anulada'].includes(s.estado)}
+              alCambiar={() => { setCambio(true); cargar(); }} />
+          )}
           {s.documentos.length > 0 && (
             <div>
               <p className="mb-1 text-sm font-medium text-slate-700">Documentos</p>

@@ -266,7 +266,11 @@ solicitudes.get('/:id', async (c) => {
       from documentos d left join usuarios us on us.id = d.subido_por where d.solicitud_id = $1 order by d.creado`, [s.id]);
     const aprobadores = await varias(tx, 'select nombre from usuarios where id = any($1)', [s.aprobadores]);
     const saldos = fila!.saldo_concepto ? await calcularSaldos(tx, u.empresa_id!, s.empleado_id) : null;
+    const esVacaciones = fila!.saldo_concepto === 'vacaciones' && fila!.saldo_signo === -1;
+    const resolucion = esVacaciones ? await una(tx, `select r.numero, r.fecha, r.documento_id, r.validado, us.nombre as validado_por
+      from resoluciones r left join usuarios us on us.id = r.validado_por where r.solicitud_id = $1`, [s.id]) : null;
     return {
+      resolucion, puedo_resolucion: esVacaciones && puede(u, 'empleados.gestionar') && s.empleado_id !== u.empleado_id,
       ...fila, eventos, documentos, aprobadores: aprobadores.map((a) => a.nombre),
       puedo_decidir: s.estado === 'pendiente' && s.aprobadores.includes(u.id),
       soy_solicitante: s.empleado_id === u.empleado_id, saldos,

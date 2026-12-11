@@ -50,7 +50,7 @@ function antiguedad(desde: string | null): string {
 }
 
 /** Datos del empleado para llenar el modelo. El salario solo se incluye si quien genera puede ver la planilla. */
-async function datosEmpleado(tx: Tx, u: Usuario, empleadoId: string): Promise<Record<string, string>> {
+export async function datosEmpleado(tx: Tx, u: Usuario, empleadoId: string): Promise<Record<string, string>> {
   const p: unknown[] = [empleadoId];
   const e = await una<Record<string, string | number | null> & { dias: number[] | null }>(tx, `
     select e.*, em.nombre as empresa, em.razon_social, em.ruc, em.dv, un.nombre as unidad, d.nombre as dependencia,
@@ -112,15 +112,33 @@ function etiquetas(archivo: Buffer): string[] {
   }
 }
 
-documentos.get('/variables', (c) => c.json(Object.entries(VARIABLES).map(([nombre, descripcion]) => ({ nombre, descripcion }))));
+/** Variables que solo existen en el modelo de resolución de vacaciones (las llena Rost-AI con la solicitud y lo que valida el analista). */
+export const VARIABLES_RESOLUCION: Record<string, string> = {
+  numero_resolucion: 'Número de la resolución', fecha_resolucion: 'Fecha de la resolución (10 de diciembre de 2026)',
+  fecha_resolucion_letras: 'Fecha en letras (a los diez días del mes de diciembre del año 2026)', empresa_mayus: 'Empresa en mayúsculas',
+  unidad_emisora: 'Oficina que emite', firmante_titulo: 'Encabezado del firmante (LA JEFA DE LA OFICINA…)', firmante_nombre: 'Quien firma',
+  firmante_nombre_mayus: 'Quien firma, en mayúsculas', firmante_cargo: 'Cargo de quien firma', fecha_solicitud: 'Fecha de la solicitud',
+  el_servidor: '«el servidor público» / «la servidora pública»', al_servidor: '«al servidor público» / «a la servidora pública»',
+  todo_servidor: '«todo servidor público» o «todo trabajador»', nombre_mayus: 'Nombre completo en mayúsculas', posicion: 'Número de posición',
+  texto_posicion: '« y posición No.…» (vacío si no tiene)', funciones: 'Funciones o cargo y unidad', dias_texto: 'Días en letras y número: quince (15)',
+  dias: 'Días (número)', fecha_inicio: 'Desde (texto)', fecha_fin: 'Hasta (texto)', periodo_laborado: 'Periodo(s) laborado(s) al que corresponden',
+  fundamento_legal: 'Fundamento de derecho', fundamento_legal_mayus: 'Fundamento de derecho con mayúscula inicial',
+  meses_derecho: 'once (11)', dias_derecho: 'treinta (30)', copias: 'Copias (una por línea)', iniciales: 'Iniciales (JS/ if)',
+};
+
+documentos.get('/variables', (c) => c.json([
+  ...Object.entries(VARIABLES).map(([nombre, descripcion]) => ({ nombre, descripcion })),
+  ...Object.entries(VARIABLES_RESOLUCION).map(([nombre, descripcion]) => ({ nombre, descripcion, grupo: 'Solo en la resolución de vacaciones' })),
+]));
 
 documentos.get('/plantillas', async (c) => {
   const u = c.get('usuario');
-  return c.json(await conEmpresa(empresaDe(u), (tx) => varias(tx, `select p.id, p.nombre, p.categoria, p.descripcion, p.tamano, p.activo, p.creado, us.nombre as subido_por
+  return c.json(await conEmpresa(empresaDe(u), (tx) => varias(tx, `select p.id, p.nombre, p.categoria, p.descripcion, p.tamano, p.activo, p.uso, p.creado, us.nombre as subido_por
     from plantillas_documento p left join usuarios us on us.id = p.subido_por order by p.activo desc, p.categoria, p.nombre`)));
 });
 
-const plantillaEsquema = z.object({ nombre: texto(120).min(3), categoria: z.enum(CATEGORIAS), descripcion: textoOpc(300), activo: z.boolean().default(true), archivo: z.string().max(14_000_000).nullish() });
+const plantillaEsquema = z.object({ nombre: texto(120).min(3), categoria: z.enum(CATEGORIAS), descripcion: textoOpc(300), activo: z.boolean().default(true), archivo: z.string().max(14_000_000).nullish(),
+  uso: z.enum(['resolucion_vacaciones']).nullish().transform((v) => v ?? null) });
 
 async function guardarModelo(u: Usuario, archivo: string) {
   const doc = decodificarDocumento(archivo);
@@ -136,12 +154,14 @@ documentos.post('/plantillas', async (c) => {
   if (!d.archivo) throw error(400, 'Adjunta el modelo en Word (.docx).');
   const m = await guardarModelo(u, d.archivo);
   return c.json(await conEmpresa(empresaDe(u), async (tx) => {
-    const x = await una<{ id: string }>(tx, `insert into plantillas_documento (empresa_id, nombre, categoria, descripcion, archivo, tamano, activo, subido_por)
-      values ($1,$2,$3,$4,$5,$6,$7,$8) on conflict (empresa_id, nombre) do nothing returning id`,
-      [u.empresa_id, d.nombre, d.categoria, d.descripcion, m.clave, m.tamano, d.activo, u.id]);
+    // Un solo modelo por uso: el nuevo reemplaza al anterior en ese uso
+    if (d.uso) await tx.query('update plantillas_documento set uso = null where uso = $1', [d.uso]);
+    const x = await una<{ id: string }>(tx, `insert into plantillas_documento (empresa_id, nombre, categoria, descripcion, archivo, tamano, activo, subido_por, uso)
+      values ($1,$2,$3,$4,$5,$6,$7,$8,$9) on conflict (empresa_id, nombre) do nothing returning id`,
+      [u.empresa_id, d.nombre, d.categoria, d.descripcion, m.clave, m.tamano, d.activo, u.id, d.uso]);
     if (!x) { await almacen.borrar(m.clave); throw error(409, 'Ya existe un modelo con ese nombre.'); }
     await auditar(tx, c, u, 'crear', 'plantilla_documento', x.id, { nombre: d.nombre, variables: m.usadas });
-    return { id: x.id, variables: m.usadas, desconocidas: m.usadas.filter((v) => !VARIABLES[v]) };
+    return { id: x.id, variables: m.usadas, desconocidas: m.usadas.filter((v) => !VARIABLES[v] && !(d.uso && VARIABLES_RESOLUCION[v])) };
   }));
 });
 
@@ -152,14 +172,15 @@ documentos.put('/plantillas/:id', async (c) => {
   const anterior = await conEmpresa(empresaDe(u), async (tx) => {
     const p = await una<{ archivo: string }>(tx, 'select archivo from plantillas_documento where id = $1', [c.req.param('id')]);
     if (!p) throw error(404, 'Modelo no encontrado.');
+    if (d.uso) await tx.query('update plantillas_documento set uso = null where uso = $1 and id <> $2', [d.uso, c.req.param('id')]);
     await tx.query(`update plantillas_documento set nombre = $2, categoria = $3, descripcion = $4, activo = $5,
-      archivo = coalesce($6, archivo), tamano = coalesce($7, tamano) where id = $1`,
-      [c.req.param('id'), d.nombre, d.categoria, d.descripcion, d.activo, m?.clave ?? null, m?.tamano ?? null]);
+      archivo = coalesce($6, archivo), tamano = coalesce($7, tamano), uso = $8 where id = $1`,
+      [c.req.param('id'), d.nombre, d.categoria, d.descripcion, d.activo, m?.clave ?? null, m?.tamano ?? null, d.uso]);
     await auditar(tx, c, u, 'editar', 'plantilla_documento', c.req.param('id'), { nombre: d.nombre, nuevo_archivo: !!m });
     return p.archivo;
   });
   if (m) await almacen.borrar(anterior);
-  return c.json({ ok: true, variables: m?.usadas, desconocidas: m?.usadas.filter((v) => !VARIABLES[v]) });
+  return c.json({ ok: true, variables: m?.usadas, desconocidas: m?.usadas.filter((v) => !VARIABLES[v] && !(d.uso && VARIABLES_RESOLUCION[v])) });
 });
 
 documentos.get('/plantillas/:id/archivo', async (c) => {
@@ -229,6 +250,7 @@ documentos.post('/ejemplos', async (c) => {
     'contrato.docx': ['Contrato individual de trabajo', 'contrato'],
     'certificacion.docx': ['Certificación laboral', 'certificacion'],
     'constancia.docx': ['Constancia de horario', 'horario'],
+    'resolucion_vacaciones.docx': ['Resolución de vacaciones', 'otro'],
   };
   let nuevos = 0;
   for (const f of archivos) {
@@ -237,9 +259,11 @@ documentos.post('/ejemplos', async (c) => {
     await conEmpresa(empresaDe(u), async (tx) => {
       if (await una(tx, 'select 1 from plantillas_documento where nombre = $1', [nombre])) return;
       const clave = await almacen.guardar(`${u.empresa_id}/modelos`, datos, 'docx');
-      await tx.query(`insert into plantillas_documento (empresa_id, nombre, categoria, descripcion, archivo, tamano, subido_por)
-        values ($1, $2, $3, 'Modelo de ejemplo de Rost-AI: revísalo con Asesoría Legal antes de usarlo.', $4, $5, $6)`,
-        [u.empresa_id, nombre, categoria, clave, datos.length, u.id]);
+      // El ejemplo de resolución queda como modelo de resolución de vacaciones si la empresa aún no tiene uno
+      const uso = f === 'resolucion_vacaciones.docx' && !(await una(tx, "select 1 from plantillas_documento where uso = 'resolucion_vacaciones'")) ? 'resolucion_vacaciones' : null;
+      await tx.query(`insert into plantillas_documento (empresa_id, nombre, categoria, descripcion, archivo, tamano, subido_por, uso)
+        values ($1, $2, $3, 'Modelo de ejemplo de Rost-AI: revísalo con Asesoría Legal antes de usarlo.', $4, $5, $6, $7)`,
+        [u.empresa_id, nombre, categoria, clave, datos.length, u.id, uso]);
       nuevos++;
     });
   }
