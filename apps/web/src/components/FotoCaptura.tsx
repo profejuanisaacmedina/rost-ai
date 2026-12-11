@@ -3,14 +3,16 @@ import { useEffect, useRef, useState } from 'react';
 import { imagenComoDataUrl } from '../lib/api';
 import { Aviso, Boton, Modal } from './ui';
 import SelectorCamara, { videoConCamara } from './SelectorCamara';
+import Encuadre from './Encuadre';
 
-/** Elegir una foto: tomarla en el momento con la cámara o cargar un archivo. Devuelve un JPEG (data URL). */
+/** Elegir una foto: tomarla con la cámara o cargar un archivo, y encuadrarla. Devuelve un JPEG cuadrado (data URL). */
 export default function FotoCaptura({ titulo = 'Foto', alCerrar }: { titulo?: string; alCerrar: (foto: string | null) => void }) {
   const [modo, setModo] = useState<'elegir' | 'camara' | 'vista'>('elegir');
   const [foto, setFoto] = useState<string | null>(null);
   const [error, setError] = useState('');
   const video = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream | null>(null);
+  const exportar = useRef<() => string>(() => foto ?? '');
 
   const apagar = () => { stream.current?.getTracks().forEach((t) => t.stop()); stream.current = null; };
   useEffect(() => apagar, []);
@@ -29,19 +31,19 @@ export default function FotoCaptura({ titulo = 'Foto', alCerrar }: { titulo?: st
 
   function capturar() {
     const v = video.current!;
-    // Recorte cuadrado centrado, máximo 800 px, sin espejo
-    const lado = Math.min(v.videoWidth, v.videoHeight);
+    // Cuadro completo (sin espejo, máximo 1600 px); luego se encuadra
+    const k = Math.min(1, 1600 / Math.max(v.videoWidth, v.videoHeight));
     const c = document.createElement('canvas');
-    c.width = c.height = Math.min(800, lado);
-    c.getContext('2d')!.drawImage(v, (v.videoWidth - lado) / 2, (v.videoHeight - lado) / 2, lado, lado, 0, 0, c.width, c.height);
-    setFoto(c.toDataURL('image/jpeg', 0.88));
+    c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
+    c.getContext('2d')!.drawImage(v, 0, 0, c.width, c.height);
+    setFoto(c.toDataURL('image/jpeg', 0.92));
     apagar();
     setModo('vista');
   }
 
   async function cargar(f: File | undefined) {
     if (!f) return;
-    try { setFoto(await imagenComoDataUrl(f, 800)); setModo('vista'); } catch (e) { setError((e as Error).message); }
+    try { setFoto(await imagenComoDataUrl(f, 1600)); setModo('vista'); } catch (e) { setError((e as Error).message); }
   }
 
   return (
@@ -73,9 +75,9 @@ export default function FotoCaptura({ titulo = 'Foto', alCerrar }: { titulo?: st
         )}
         {modo === 'vista' && foto && (
           <div className="space-y-3">
-            <img src={foto} alt="Vista previa" className="mx-auto aspect-square w-full max-w-sm rounded-xl object-cover" />
+            <Encuadre src={foto} alCambiar={(f) => { exportar.current = f; }} />
             <div className="flex justify-center gap-2">
-              <Boton type="button" onClick={() => alCerrar(foto)}>Usar esta foto</Boton>
+              <Boton type="button" onClick={() => alCerrar(exportar.current())}>Usar esta foto</Boton>
               <Boton type="button" variante="secundario" onClick={() => { setFoto(null); setModo('elegir'); }}><RefreshCw className="size-4" />Otra</Boton>
             </div>
           </div>

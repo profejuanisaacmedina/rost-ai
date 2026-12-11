@@ -166,3 +166,14 @@ export function ClaveTemporal({ email, clave }: { email: string; clave: string }
     </Aviso>
   );
 }
+
+/** Pie de página de todas las pantallas: firma de MyTics AI. */
+export function PiePagina({ tono = 'claro', className }: { tono?: 'claro' | 'oscuro'; className?: string }) {
+  return (
+    <footer className={cn('px-4 py-4 text-center text-xs', tono === 'oscuro' ? 'text-blue-100/80' : 'text-slate-500', className)}>
+      Innovación que impulsa tu gestión ·{' '}
+      <a href="https://mytics-ai.com/" target="_blank" rel="noopener noreferrer"
+        className={cn('font-semibold underline-offset-2 hover:underline', tono === 'oscuro' ? 'text-white' : 'text-blue-700')}>MyTics AI</a>
+    </footer>
+  );
+}

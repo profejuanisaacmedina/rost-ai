@@ -1,6 +1,6 @@
 import { CheckCircle2, Loader2, Star } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
-import { cn } from '../components/ui';
+import { cn, PiePagina } from '../components/ui';
 
 // Página pública del QR del carné: datos generales del empleado y formulario para calificar la atención.
 // No requiere sesión ni muestra datos sensibles.
@@ -34,7 +34,7 @@ export default function CarnetPublico() {
 
   const etiqueta = ['', 'Muy mala', 'Mala', 'Regular', 'Buena', 'Excelente'];
   return (
-    <div className="min-h-full bg-gradient-to-b from-[#3b46f1] to-[#1d1fa6] px-4 py-8">
+    <div className="flex min-h-full flex-col bg-gradient-to-b from-[#3b46f1] to-[#1d1fa6] px-4 pt-8">
       <div className="mx-auto max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl">
         {error ? <p className="p-8 text-center text-slate-700">{error}</p> : !d ? <div className="grid h-60 place-items-center"><Loader2 className="size-7 animate-spin text-blue-700" /></div> : (
           <>
@@ -83,6 +83,7 @@ export default function CarnetPublico() {
         )}
       </div>
       <p className="mt-4 text-center text-xs text-blue-100">Rost-AI · Recursos Humanos</p>
+      <PiePagina tono="oscuro" className="mt-auto pt-6" />
     </div>
   );
 }

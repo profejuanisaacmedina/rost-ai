@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Aviso, Boton, Campo, Entrada, Tarjeta } from '../components/ui';
+import { Aviso, Boton, Campo, Entrada, PiePagina, Tarjeta } from '../components/ui';
 import { api } from '../lib/api';
 import { useSesion } from '../lib/sesion';
 
@@ -47,11 +47,12 @@ export default function CambiarClave({ obligatorio = false }: { obligatorio?: bo
 
   if (!obligatorio) return <Tarjeta titulo="Contraseña">{form}</Tarjeta>;
   return (
-    <div className="flex min-h-full items-center justify-center bg-gradient-to-br from-blue-950 to-blue-700 p-4">
+    <div className="flex min-h-full flex-col items-center justify-center bg-gradient-to-br from-blue-950 to-blue-700 p-4">
       <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
         <h1 className="mb-4 text-xl font-semibold text-slate-900">Crea tu contraseña</h1>
         {form}
       </div>
+      <PiePagina tono="oscuro" className="mt-4" />
     </div>
   );
 }

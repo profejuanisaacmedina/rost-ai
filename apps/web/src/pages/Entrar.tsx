@@ -2,7 +2,7 @@ import { ArrowLeft, CheckCircle2, Clock, Coffee, Loader2, LogIn, LogOut, MailChe
 import { useEffect, useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from 'react';
 import type { Human } from '@vladmandic/human';
 import CapturaFacial, { type Capturas } from '../components/CapturaFacial';
-import { cn } from '../components/ui';
+import { cn, PiePagina } from '../components/ui';
 import { api, ErrorApi, ubicacion } from '../lib/api';
 import { hora12 } from '../lib/formato';
 import { cargarMotor, type Paso } from '../lib/rostro';
@@ -46,6 +46,7 @@ export function DisenoAcceso({ children }: { children: ReactNode }) {
             <div className="w-full max-w-md">{children}</div>
           </div>
         </div>
+        <PiePagina className="relative" />
       </main>
     </div>
   );

@@ -9,7 +9,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import { api, blobUrl } from '../lib/api';
 import { fechaHora } from '../lib/formato';
 import { NOMBRE_ROL, useSesion, type Permiso } from '../lib/sesion';
-import { cn } from './ui';
+import { cn, PiePagina } from './ui';
 
 type Modulo = 'kiosco' | 'solicitudes' | 'asistente' | 'consulta_ia' | 'visitas' | 'carnet' | 'planilla' | 'documentos' | 'desempeno';
 interface Item { a: string; texto: string; icono: ComponentType<{ className?: string }>; permiso: Permiso; modulo?: Modulo }
@@ -282,6 +282,7 @@ export default function Layout() {
           </div>
         </header>
         <main key={loc.pathname} className="mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6 lg:p-8"><Outlet /></main>
+        <PiePagina className="border-t border-slate-200" />
       </div>
     </div>
   );

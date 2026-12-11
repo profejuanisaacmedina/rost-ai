@@ -2,7 +2,7 @@ import { CheckCircle2, Coffee, Delete, Loader2, LogIn, LogOut, Maximize, Utensil
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Human } from '@vladmandic/human';
 import CapturaFacial, { type Capturas } from '../components/CapturaFacial';
-import { cn } from '../components/ui';
+import { cn, PiePagina } from '../components/ui';
 import { hora12 } from '../lib/formato';
 import { cargarMotor, type Paso } from '../lib/rostro';
 
@@ -67,7 +67,7 @@ function Vincular({ error, alListo }: { error: string; alListo: () => void }) {
     catch (err) { localStorage.removeItem(CLAVE); setMsg((err as Error).message); }
   }
   return (
-    <div className="grid min-h-full place-items-center bg-gradient-to-b from-[#3b46f1] to-[#1d1fa6] p-4">
+    <div className="flex min-h-full flex-col items-center justify-center bg-gradient-to-b from-[#3b46f1] to-[#1d1fa6] p-4">
       <form onSubmit={enviar} className="w-full max-w-md rounded-2xl bg-white p-8 shadow-2xl">
         <img src="/marca/rostai-banner.webp" alt="Rost-AI" className="h-16 w-auto object-contain" />
         <p className="mt-4 text-2xl font-bold text-slate-900">Kiosco de marcación</p>
@@ -77,6 +77,7 @@ function Vincular({ error, alListo }: { error: string; alListo: () => void }) {
         {msg && <p className="mt-4 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{msg}</p>}
         <button className="mt-6 w-full rounded-lg bg-slate-900 py-3.5 text-sm font-semibold text-white hover:bg-black">Vincular este equipo</button>
       </form>
+      <PiePagina tono="oscuro" className="mt-4" />
     </div>
   );
 }
@@ -191,6 +192,7 @@ function Marcacion({ info }: { info: any }) {
           </button>
         ))}
       </main>
+      <PiePagina tono="oscuro" className="relative" />
     </div>
   );
 }
