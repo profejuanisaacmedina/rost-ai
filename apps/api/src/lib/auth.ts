@@ -3,7 +3,7 @@ import type { Context, MiddlewareHandler } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { HTTPException } from 'hono/http-exception';
 import { config } from './config.js';
-import { comoSistema, una, type Tx } from './db.js';
+import { comoSistema, pool, una, type Tx } from './db.js';
 import { sha256, tokenAleatorio } from './cifrado.js';
 
 export type Rol = 'superadmin' | 'admin' | 'rrhh' | 'planilla' | 'supervisor' | 'recepcion' | 'empleado';
@@ -115,28 +115,39 @@ export async function crearSesion(c: Context, tx: Tx, usuarioId: string, metodo:
 
 export async function cerrarSesion(c: Context) {
   const token = getCookie(c, COOKIE);
+  olvidarSesiones();
   if (token) await comoSistema((tx) => tx.query('delete from sesiones where token_hash = $1', [sha256(token)]));
   deleteCookie(c, COOKIE, { path: '/' });
 }
 
+// Sesiones verificadas hace poco (clave: hash del token). La base puede estar a ~100 ms por viaje, así que
+// no se consulta en cada clic. Cualquier petición que modifique algo (no GET) vacía esta memoria
+// (ver olvidarSesiones en index.ts): un cambio de rol, una desactivación o un cierre de sesión aplica al instante.
+const SESION_TTL_MS = 15_000;
+const sesionesRecientes = new Map<string, { u: Usuario; hasta: number }>();
+export const olvidarSesiones = () => sesionesRecientes.clear();
+
 async function cargarUsuario(token: string): Promise<Usuario | null> {
-  return comoSistema(async (tx) => {
-    const u = await una<Omit<Usuario, 'alcance'>>(tx, `
-      select u.id, u.empresa_id, u.email, u.nombre, u.rol, u.empleado_id, u.debe_cambiar, s.id as sesion_id, s.metodo,
-             coalesce(e.modulos, '{}') as modulos
-        from sesiones s join usuarios u on u.id = s.usuario_id
-        left join empresas e on e.id = u.empresa_id
-       where s.token_hash = $1 and s.expira > now() and u.activo and (u.empresa_id is null or e.activo)`, [sha256(token)]);
-    if (!u) return null;
-    const alc = await tx.query('select dependencia_id, unidad_id from usuario_alcances where usuario_id = $1', [u.id]);
-    return {
-      ...u,
-      alcance: {
-        dependencias: alc.rows.map((r) => r.dependencia_id).filter(Boolean),
-        unidades: alc.rows.map((r) => r.unidad_id).filter(Boolean),
-      },
-    };
-  });
+  const hash = sha256(token).toString('hex');
+  const ya = sesionesRecientes.get(hash);
+  if (ya && ya.hasta > Date.now()) return ya.u;
+  // Un solo viaje: transacción del sistema + consulta (el hash es hexadecimal, seguro como texto)
+  const r = (await pool.query(`begin; select set_config('app.bypass', 'on', true);
+    select u.id, u.empresa_id, u.email, u.nombre, u.rol, u.empleado_id, u.debe_cambiar, s.id as sesion_id, s.metodo,
+           coalesce(e.modulos, '{}') as modulos,
+           coalesce((select array_agg(a.dependencia_id) from usuario_alcances a where a.usuario_id = u.id and a.dependencia_id is not null), '{}') as dependencias,
+           coalesce((select array_agg(a.unidad_id) from usuario_alcances a where a.usuario_id = u.id and a.unidad_id is not null), '{}') as unidades
+      from sesiones s join usuarios u on u.id = s.usuario_id
+      left join empresas e on e.id = u.empresa_id
+     where s.token_hash = decode('${hash}', 'hex') and s.expira > now() and u.activo and (u.empresa_id is null or e.activo);
+    commit;`)) as unknown as { rows: Record<string, any>[] }[];
+  const fila = r[2]?.rows[0];
+  if (!fila) { sesionesRecientes.delete(hash); return null; }
+  const { dependencias, unidades, ...resto } = fila;
+  const u = { ...resto, alcance: { dependencias, unidades } } as Usuario;
+  if (sesionesRecientes.size > 5000) sesionesRecientes.clear();
+  sesionesRecientes.set(hash, { u, hasta: Date.now() + SESION_TTL_MS });
+  return u;
 }
 
 /** Exige sesión válida. Rechaza también cuentas que deben cambiar su contraseña (salvo las rutas de cuenta). */

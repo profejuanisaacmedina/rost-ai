@@ -37,14 +37,19 @@ export async function comoSistema<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
   return transaccion(fn, { bypass: true });
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function idSeguro(id: string | undefined): string {
+  if (!id) return '';
+  if (!UUID.test(id)) throw new Error('Identificador de empresa no válido.');
+  return id;
+}
+
 async function transaccion<T>(fn: (tx: Tx) => Promise<T>, ctx: { empresa?: string; bypass?: boolean }): Promise<T> {
   const tx = await pool.connect();
   try {
-    await tx.query('begin');
-    await tx.query("select set_config('app.empresa_id', $1, true), set_config('app.bypass', $2, true)", [
-      ctx.empresa ?? '',
-      ctx.bypass ? 'on' : 'off',
-    ]);
+    // Un solo viaje a la base para abrir la transacción y fijar la empresa (la base puede estar lejos:
+    // cada viaje cuesta ~100 ms). Va como texto: el id de empresa se valida antes como UUID.
+    await tx.query(`begin; select set_config('app.empresa_id', '${idSeguro(ctx.empresa)}', true), set_config('app.bypass', '${ctx.bypass ? 'on' : 'off'}', true)`);
     const r = await fn(tx);
     await tx.query('commit');
     return r;

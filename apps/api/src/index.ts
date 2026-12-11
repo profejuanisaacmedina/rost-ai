@@ -13,6 +13,7 @@ import { config } from './lib/config.js';
 import { comoSistema, pool } from './lib/db.js';
 import { destinoAlmacen } from './lib/almacen.js';
 import { auth } from './rutas/auth.js';
+import { olvidarSesiones } from './lib/auth.js';
 import { cuenta } from './rutas/cuenta.js';
 import { catalogos } from './rutas/catalogos.js';
 import { estructura } from './rutas/estructura.js';
@@ -55,6 +56,8 @@ if (config.proxySecreto) {
   });
 }
 app.use('*', secureHeaders({ crossOriginResourcePolicy: 'same-origin' }));
+// Toda petición que modifica datos vacía la memoria de sesiones verificadas (ver lib/auth.ts)
+app.use('/api/*', async (c, next) => { await next(); if (c.req.method !== 'GET' && c.req.method !== 'HEAD') olvidarSesiones(); });
 // El fondo del kiosco (video) se sube como archivo y admite hasta 32 MB; lo demás, 16 MB
 const RUTA_FONDO = '/api/kiosco/dispositivos/fondo';
 app.use('/api/*', async (c, next) => bodyLimit({
