@@ -61,10 +61,10 @@ export default function Verificar() {
             </dl>
             <div className="rounded-xl border border-slate-200 p-4">
               <p className="flex items-center gap-2 text-sm font-medium text-slate-800"><FileSearch className="size-4 text-blue-700" />¿El archivo que recibiste es el original?</p>
-              <p className="mt-1 text-xs text-slate-500">Selecciona el archivo Word que te entregaron. Se compara aquí mismo, en tu equipo: el archivo no se envía a ningún lado.</p>
+              <p className="mt-1 text-xs text-slate-500">Selecciona el archivo (PDF o Word) que te entregaron. Se compara aquí mismo, en tu equipo: el archivo no se envía a ningún lado.</p>
               <label className="mt-3 inline-flex cursor-pointer items-center rounded-lg bg-blue-700 px-3 py-2 text-sm font-medium text-white hover:bg-blue-800">
                 Comparar archivo
-                <input type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" className="hidden" onChange={(e) => comparar(e.target.files?.[0])} />
+                <input type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" className="hidden" onChange={(e) => comparar(e.target.files?.[0])} />
               </label>
               {archivo && (
                 <p className={`mt-3 text-sm font-medium ${archivo.igual ? 'text-emerald-700' : 'text-rose-700'}`}>

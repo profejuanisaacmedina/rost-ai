@@ -1,7 +1,8 @@
-// Resolución de vacaciones: el analista de RRHH revisa los datos, descarga el borrador en Word y la valida.
+// Resolución de vacaciones: el analista de RRHH revisa los datos, ve el borrador en PDF (una página legal) y la valida.
+// El empleado recibe solo el PDF.
 import { Download, FileCheck2, FileText } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { abrirDocumento, api, descargar } from '../lib/api';
+import { abrirDocumento, api, descargar, ErrorApi } from '../lib/api';
 import { fechaHora } from '../lib/formato';
 import { AreaTexto, Aviso, Boton, Campo, Cargando, Entrada, Modal, Selector } from './ui';
 import { DistintivoFirma, SelectorFirma, type ModoFirma } from './Firma';
@@ -47,7 +48,7 @@ function FormResolucion({ solicitudId, alCerrar }: { solicitudId: string; alCerr
   const [info, setInfo] = useState<any>(null);
   const [c, setC] = useState<Campos | null>(null);
   const [error, setError] = useState('');
-  const [enviando, setEnviando] = useState<'' | 'borrador' | 'validar'>('');
+  const [enviando, setEnviando] = useState<'' | 'borrador' | 'pdf' | 'validar'>('');
   useEffect(() => {
     api.get(`/resoluciones/solicitud/${solicitudId}`).then((x) => { setInfo(x); setC(x.campos); }).catch((e) => setError(e.message));
   }, [solicitudId]);
@@ -61,6 +62,19 @@ function FormResolucion({ solicitudId, alCerrar }: { solicitudId: string; alCerr
     try { await descargar(`/resoluciones/solicitud/${solicitudId}/vista-previa`, datos(), 'Borrador resolucion.docx'); }
     catch (e) { setError((e as Error).message); } finally { setEnviando(''); }
   }
+  /** Borrador en PDF, tal como lo recibirá el empleado (la pestaña se abre antes para que no la bloquee el navegador). */
+  async function borradorPdf() {
+    setEnviando('pdf'); setError('');
+    const pestana = window.open('', '_blank');
+    try {
+      const r = await fetch(`/api/resoluciones/solicitud/${solicitudId}/vista-previa?formato=pdf`, {
+        method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(datos()) });
+      if (!r.ok) throw new ErrorApi(r.status, (await r.json().catch(() => null))?.error || `Error ${r.status}`);
+      const url = URL.createObjectURL(await r.blob());
+      if (pestana) pestana.location.href = url; else window.location.href = url;
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (e) { pestana?.close(); setError((e as Error).message); } finally { setEnviando(''); }
+  }
   async function validar() {
     if (!confirm(`¿Validar la resolución No.${c!.numero}? Quedará adjunta a la solicitud y en el expediente del empleado.`)) return;
     setEnviando('validar'); setError('');
@@ -73,7 +87,7 @@ function FormResolucion({ solicitudId, alCerrar }: { solicitudId: string; alCerr
       {!c ? (error ? <Aviso>{error}</Aviso> : <Cargando />) : (
         <div className="space-y-4">
           <Aviso tipo="info">
-            Revisa los datos, descarga el borrador para verlo en Word y, si está correcto, valídalo.
+            Revisa los datos, mira el borrador en PDF y, si está correcto, valídalo. La resolución se emite en PDF, en una sola página tamaño legal (si no cabe, se reduce la letra), y es lo único que recibe el empleado.
             Modelo: <b>{info.modelo?.nombre ?? 'predeterminado de Rost-AI'}</b> (puedes subir el de tu institución con su membrete en Modelos de documentos y marcarlo como «Resolución de vacaciones»).
           </Aviso>
           {info.existente && <Aviso>Esta solicitud ya tiene la resolución No.{info.existente.numero}. Si la validas de nuevo, la versión anterior se reemplaza.</Aviso>}
@@ -115,7 +129,8 @@ function FormResolucion({ solicitudId, alCerrar }: { solicitudId: string; alCerr
           <p className="text-xs text-slate-500">La firma, el cargo, el fundamento y las copias se recuerdan para la próxima resolución.</p>
           {error && <Aviso>{error}</Aviso>}
           <div className="flex flex-wrap gap-2">
-            <Boton variante="secundario" cargando={enviando === 'borrador'} disabled={!!enviando} onClick={borrador}><Download className="size-4" />Descargar borrador (Word)</Boton>
+            <Boton variante="secundario" cargando={enviando === 'pdf'} disabled={!!enviando} onClick={borradorPdf}><FileText className="size-4" />Ver borrador (PDF)</Boton>
+            <Boton variante="secundario" cargando={enviando === 'borrador'} disabled={!!enviando} onClick={borrador}><Download className="size-4" />Borrador en Word</Boton>
             <Boton cargando={enviando === 'validar'} disabled={!!enviando} onClick={validar}><FileCheck2 className="size-4" />Validar resolución</Boton>
           </div>
         </div>

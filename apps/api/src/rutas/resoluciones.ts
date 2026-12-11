@@ -15,12 +15,14 @@ import { cuerpo, error, fecha, texto, textoOpc } from '../lib/http.js';
 import { calcularSaldos } from '../lib/saldos.js';
 import { cantidadLetras, fechaLetras, fechaTexto, sumarDias, sumarMeses } from '../lib/letras.js';
 import { datosEmpleado } from './documentos.js';
+import { PAGINA, pdfUnaPagina } from '../lib/pdf.js';
 import { anularFirmas, aplicarFirma, modoFirma, nuevoCodigo, prepararFirma, registrarFirma, textoVerificacion, valoresFirma } from '../lib/firma.js';
 
 export const resoluciones = new Hono<Vars>();
 resoluciones.use('*', requiereSesion, requiereModulo('solicitudes'), requierePermiso('empleados.gestionar'));
 
 const MIME_DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const MIME_PDF = 'application/pdf';
 const MODELO_PREDETERMINADO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'recursos', 'modelos', 'resolucion_vacaciones.docx');
 
 /** Campos que el analista revisa antes de validar (los demás datos salen del expediente). */
@@ -179,8 +181,12 @@ async function generar(tx: Tx, u: Usuario, x: Contexto, c: Campos, codigoFirma =
   return { salida, nombre: `Resolución No.${c.numero} - Vacaciones - ${emp.nombre_completo}`, modelo: m?.nombre ?? 'Modelo predeterminado de Rost-AI' };
 }
 
-const descarga = (c: { body: (b: Uint8Array, s: 200, h: Record<string, string>) => Response }, r: { salida: Buffer; nombre: string }, extra: Record<string, string> = {}) =>
-  c.body(new Uint8Array(r.salida), 200, { 'Content-Type': MIME_DOCX, 'Content-Disposition': `attachment; filename="${encodeURIComponent(r.nombre)}.docx"`, ...extra });
+const descarga = (c: { body: (b: Uint8Array, s: 200, h: Record<string, string>) => Response }, r: { salida: Buffer; nombre: string }, pdf = false) =>
+  c.body(new Uint8Array(r.salida), 200, {
+    'Content-Type': pdf ? MIME_PDF : MIME_DOCX,
+    'Content-Disposition': `${pdf ? 'inline' : 'attachment'}; filename="${encodeURIComponent(r.nombre)}.${pdf ? 'pdf' : 'docx'}"`,
+    'Cache-Control': 'private, no-store',
+  });
 
 resoluciones.get('/solicitud/:id', async (c) => {
   const u = c.get('usuario');
@@ -197,12 +203,17 @@ resoluciones.get('/solicitud/:id', async (c) => {
   }));
 });
 
-/** Borrador para revisar en Word antes de validar (no se guarda ni consume número). */
+/**
+ * Borrador antes de validar (no se guarda ni consume número): ?formato=pdf da el PDF de una página legal, tal como
+ * lo recibirá el empleado; si no, el Word (también en tamaño legal) para revisarlo o ajustarlo.
+ */
 resoluciones.post('/solicitud/:id/vista-previa', async (c) => {
   const u = c.get('usuario');
   const d = { campos: await cuerpo(c, camposEsquema) };
   const r = await conEmpresa(empresaDe(u), async (tx) => generar(tx, u, await cargar(tx, u, c.req.param('id')), d.campos));
-  return descarga(c, { ...r, nombre: `BORRADOR - ${r.nombre}` });
+  const pdf = c.req.query('formato') === 'pdf';
+  const final = await pdfUnaPagina(r.salida, PAGINA.legal);
+  return descarga(c, { salida: pdf ? final.pdf : final.docx, nombre: `BORRADOR - ${r.nombre}` }, pdf);
 });
 
 /** Valida la resolución: la numera, la adjunta a la solicitud y al expediente, y recuerda los datos del firmante. */
@@ -216,9 +227,11 @@ resoluciones.post('/solicitud/:id/validar', async (c) => {
     if (otra) throw error(409, `Ya existe una resolución de vacaciones con el número ${d.campos.numero}.`);
     const codigo = nuevoCodigo();
     const g = await generar(tx, u, x, d.campos, codigo);
-    const clave = await almacen.guardar(`${u.empresa_id}/documentos/${x.s.empleado_id}`, g.salida, 'docx');
+    // El documento oficial es un PDF de una sola página tamaño legal: el empleado solo recibe el PDF
+    const { pdf } = await pdfUnaPagina(g.salida, PAGINA.legal);
+    const clave = await almacen.guardar(`${u.empresa_id}/documentos/${x.s.empleado_id}`, pdf, 'pdf');
     const doc = await una<{ id: string }>(tx, `insert into documentos (empresa_id, empleado_id, solicitud_id, categoria, nombre, archivo, tipo_mime, tamano, subido_por)
-      values ($1, $2, $3, 'respuesta', $4, $5, $6, $7, $8) returning id`, [u.empresa_id, x.s.empleado_id, x.s.id, g.nombre.slice(0, 200), clave, MIME_DOCX, g.salida.length, u.id]);
+      values ($1, $2, $3, 'respuesta', $4, $5, $6, $7, $8) returning id`, [u.empresa_id, x.s.empleado_id, x.s.id, `${g.nombre}.pdf`.slice(0, 200), clave, MIME_PDF, pdf.length, u.id]);
     let anterior: string | null = null;
     if (x.existente) {
       // Se reemplaza la versión anterior (corrección): su documento se elimina
@@ -235,7 +248,7 @@ resoluciones.post('/solicitud/:id/validar', async (c) => {
     }
     if (d.campos.firma && d.campos.firma !== 'ninguna') {
       await registrarFirma(tx, { codigo, modo: d.campos.firma, documentoId: doc!.id, solicitudId: x.s.id, empleadoId: x.s.empleado_id,
-        titulo: g.nombre, firmanteId: u.id, firmanteNombre: u.nombre, firmanteCargo: d.campos.firmante_cargo, archivo: g.salida });
+        titulo: g.nombre, firmanteId: u.id, firmanteNombre: u.nombre, firmanteCargo: d.campos.firmante_cargo, archivo: pdf });
     }
     // Numeración: si se usó un número igual o mayor que el siguiente, la secuencia avanza
     if (/^\d+$/.test(d.campos.numero)) {
