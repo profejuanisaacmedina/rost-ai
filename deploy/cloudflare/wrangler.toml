@@ -14,4 +14,10 @@ routes = [{ pattern = "rost.mytics-ai.com", custom_domain = true }]
   run_worker_first = ["/api/*"]
 
 [vars]
+  # Solo se usa si no está el enlace VPC de abajo
   API_ORIGEN = "https://rost-api.fly.dev"
+
+# API en el equipo propio, por el túnel "rost-local" (deploy/local/docker-compose.yml). Sin dirección pública.
+[[vpc_services]]
+  binding = "API"
+  service_id = "01a265eb-216a-7c42-80b8-22cb82b3e391"

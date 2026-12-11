@@ -1,0 +1,48 @@
+# Rost-AI en tu propio equipo: API (Node) + biometría (Python) + conector del túnel de Cloudflare.
+# La web (Worker rost-web) llega a la API por el túnel "rost-local" (servicio VPC): no se abre ningún puerto
+# del router y la API no tiene dirección pública.
+#
+#   Arrancar / actualizar:  docker compose up -d --build     (en esta carpeta)
+#   Ver registros:          docker compose logs -f api
+#   Detener:                docker compose down
+#
+# Los secretos van en .env (esta carpeta, ignorado por git). Ver deploy/local/LEEME.md.
+name: rost
+
+services:
+  api:
+    build: { context: ../.., dockerfile: Dockerfile }
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PUERTO: "8080"
+      APP_URL: https://rost.mytics-ai.com
+      BIOMETRIA_URL: http://bio:8790
+      R2_BUCKET: rost-ai-archivos
+      DB_POOL: "10"
+    # Igual que el release_command de Fly: primero las migraciones pendientes, luego la API
+    command: ["sh", "-c", "/app/node_modules/.bin/tsx src/scripts/migrar.ts && exec /app/node_modules/.bin/tsx src/index.ts"]
+    # Solo para revisar desde este equipo: http://127.0.0.1:8080/api/salud
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on: [bio]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/api/salud').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+
+  bio:
+    build: { context: ../../services/biometria }
+    restart: unless-stopped
+    environment:
+      BIOMETRIA_TOKEN: ${BIOMETRIA_TOKEN}
+
+  tunel:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN}
+    depends_on: [api]
