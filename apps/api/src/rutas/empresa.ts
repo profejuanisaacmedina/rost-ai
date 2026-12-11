@@ -24,6 +24,7 @@ empresa.put('/parametros', requierePermiso('empresa.config'), async (c) => {
     vacaciones_dias: z.number().min(0).max(60),
     vacaciones_meses: z.number().int().min(1).max(24),
     incapacidad_dias_anuales: z.number().min(0).max(365),
+    permisos_horas_anuales: z.number().min(0).max(2000).default(144),
     gravidez_prenatal_semanas: z.number().min(0).max(52),
     gravidez_posnatal_semanas: z.number().min(0).max(52),
     paternidad_dias: z.number().min(0).max(120),

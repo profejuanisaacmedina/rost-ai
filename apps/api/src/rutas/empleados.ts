@@ -215,7 +215,7 @@ empleados.post('/:id/acceso', requierePermiso('usuarios.gestionar'), async (c) =
   const u = c.get('usuario');
   const { rol, email, enviar_correo } = await cuerpo(c, z.object({
     enviar_correo: z.boolean().default(false),
-    rol: z.enum(['empleado', 'recepcion', 'supervisor', 'planilla', 'rrhh', 'admin']).default('empleado'),
+    rol: z.enum(['empleado', 'recepcion', 'supervisor', 'planilla', 'rrhh', 'jefe_rrhh', 'admin']).default('empleado'),
     email: z.string().trim().toLowerCase().email('Correo inválido').max(150),
   }));
   const id = c.req.param('id');

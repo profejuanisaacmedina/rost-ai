@@ -24,7 +24,7 @@ export default function Parametros() {
     const num = (k: string) => Number(d[k]);
     try {
       await api.put('/empresa/parametros', {
-        vacaciones_dias: num('vacaciones_dias'), vacaciones_meses: num('vacaciones_meses'), incapacidad_dias_anuales: num('incapacidad_dias_anuales'),
+        vacaciones_dias: num('vacaciones_dias'), vacaciones_meses: num('vacaciones_meses'), incapacidad_dias_anuales: num('incapacidad_dias_anuales'), permisos_horas_anuales: num('permisos_horas_anuales'),
         fuero_maternidad_meses: num('fuero_maternidad_meses'), fuero_paternidad_meses: num('fuero_paternidad_meses'), fuero_sindical_meses: num('fuero_sindical_meses'),
         gravidez_prenatal_semanas: num('gravidez_prenatal_semanas'),
         gravidez_posnatal_semanas: num('gravidez_posnatal_semanas'), paternidad_dias: num('paternidad_dias'), paternidad_base_legal: d.paternidad_base_legal ?? '',
@@ -57,6 +57,16 @@ export default function Parametros() {
             <div className="flex items-end pb-2 text-sm text-slate-600">Equivale a <b className="mx-1">{porAnio}</b> días por año.</div>
           </div>
           <p className="mt-2 text-xs text-slate-500">Ejemplos: Panamá 30 días por cada 11 meses · Colombia 15 días hábiles por cada 12 meses · Costa Rica 14 días por cada 12 meses (50 semanas). Valor inicial: {d.predeterminados.vacaciones_dias} por cada {d.predeterminados.vacaciones_meses}.</p>
+        </Tarjeta>
+        <Tarjeta titulo="Permisos y tardanzas">
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Campo etiqueta="Horas por año"><Entrada {...n('permisos_horas_anuales')} min={0} max={2000} step="0.5" required /></Campo>
+            <div className="flex items-end pb-2 text-sm text-slate-600 sm:col-span-2">Equivale a <b className="mx-1">{Math.round((Number(d.permisos_horas_anuales) / 8) * 100) / 100}</b> días de 8 horas. Se reinician cada 1 de enero.</div>
+          </div>
+          <p className="mt-2 text-xs text-slate-500">
+            Se descuentan los permisos y las tardanzas justificadas que RRHH aplica al saldo; si una tardanza se marca para descuento en nómina, no toca el saldo.
+            Valor inicial: {d.predeterminados.permisos_horas_anuales} horas (18 días de 8 horas). Validar con Asesoría Legal y el reglamento interno.
+          </p>
         </Tarjeta>
         <Tarjeta titulo="Salud: enfermedad, gravidez y paternidad">
           <div className="space-y-5">

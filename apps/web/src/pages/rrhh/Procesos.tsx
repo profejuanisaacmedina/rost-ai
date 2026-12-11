@@ -90,6 +90,7 @@ function FormProceso({ p, alCerrar }: { p: any; alCerrar: (ok: boolean) => void 
               <option value="">Ninguno</option><option value="vacaciones:-1">Resta de vacaciones</option><option value="vacaciones:1">Suma a vacaciones</option>
               <option value="compensatorio:1">Suma a compensatorio</option><option value="compensatorio:-1">Resta de compensatorio</option>
               <option value="incapacidad:-1">Resta de incapacidad</option>
+              <option value="permisos:-1">Resta de permisos (horas)</option>
             </Selector>
           </Campo>
           <Campo etiqueta="Orden en la lista"><Entrada type="number" value={d.orden} onChange={(e) => setD({ ...d, orden: Number(e.target.value) })} /></Campo>

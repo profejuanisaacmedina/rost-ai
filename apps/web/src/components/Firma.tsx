@@ -21,9 +21,17 @@ function useMiFirma(version = 0) {
 }
 
 /** Selector del modo de firma al emitir un documento (resolución, certificación...). */
-export function SelectorFirma({ valor, onChange }: { valor: ModoFirma; onChange: (m: ModoFirma) => void }) {
-  const { yo } = useSesion();
+export function SelectorFirma({ valor, onChange, otroFirma = false }: {
+  valor: ModoFirma; onChange: (m: ModoFirma) => void;
+  /** El documento puede enviarse a firma del Jefe de RRHH (resolución): quien no firma igual elige el modo */
+  otroFirma?: boolean;
+}) {
+  const { yo, puede } = useSesion();
   const firma = useMiFirma();
+  const firmo = puede('documentos.firmar');
+  if (!firmo && !otroFirma) {
+    return <p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600">El documento sale sin firma: solo el <b>Jefe de Recursos Humanos</b> (o un administrador) puede firmarlo con firma manuscrita o digital.</p>;
+  }
   const opciones: { m: ModoFirma; titulo: string; detalle: string; I: typeof PenLine }[] = [
     { m: 'ninguna', titulo: 'Sin firma', detalle: 'Se firma a mano después de imprimir.', I: Eraser },
     { m: 'imagen', titulo: 'Firma manuscrita', detalle: 'Tu firma (de Mi perfil) sobre el nombre.', I: PenLine },
@@ -41,7 +49,12 @@ export function SelectorFirma({ valor, onChange }: { valor: ModoFirma; onChange:
           </button>
         ))}
       </div>
-      {valor !== 'ninguna' && (
+      {valor !== 'ninguna' && !firmo && (
+        <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800">
+          La firmará el <b>Jefe de Recursos Humanos</b>: al enviarla a firma, la revisa y la valida con su {valor === 'digital' ? 'firma digital (código QR)' : 'firma manuscrita'}.
+        </p>
+      )}
+      {valor !== 'ninguna' && firmo && (
         <div className="flex flex-wrap items-center gap-3 rounded-lg bg-slate-50 p-3 text-xs text-slate-600">
           {firma ? <img src={firma} alt="Tu firma" className="h-10 max-w-40 object-contain" /> : null}
           <p className="flex-1">

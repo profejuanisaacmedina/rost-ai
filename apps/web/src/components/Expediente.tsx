@@ -1,4 +1,4 @@
-import { CalendarHeart, FileText, HeartPulse, Plus, Scale, Trash2, Upload, Users, Wallet } from 'lucide-react';
+import { CalendarHeart, Clock, FileText, HeartPulse, Plus, Scale, Trash2, Upload, Users, Wallet } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { abrirDocumento, api, archivoComoDataUrl, TIPOS_DOCUMENTO } from '../lib/api';
 import { Telefono } from './Telefono';
@@ -20,10 +20,10 @@ const conSigno = (x: number) => (x > 0 ? `+${x}` : `${x}`);
 
 /** Tarjetas de saldos (R5). */
 export function Saldos({ s }: { s: any }) {
-  const v = s.vacaciones, c = s.compensatorio, i = s.incapacidad;
+  const v = s.vacaciones, c = s.compensatorio, i = s.incapacidad, p = s.permisos;
   const fila = (k: string, val: number | string) => <div className="flex justify-between text-sm"><span className="text-slate-500">{k}</span><span className="font-medium">{val}</span></div>;
   return (
-    <div className="grid gap-4 md:grid-cols-3">
+    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <p className="flex items-center gap-2 text-sm font-semibold text-slate-700"><Wallet className="size-4 text-blue-700" />Vacaciones</p>
         <p className="my-2 text-3xl font-semibold text-blue-900">{v.disponibles} <span className="text-base font-normal text-slate-500">días disponibles</span></p>
@@ -40,8 +40,19 @@ export function Saldos({ s }: { s: any }) {
         <p className="my-2 text-3xl font-semibold text-rose-700">{i.disponibles} <span className="text-base font-normal text-slate-500">días disponibles</span></p>
         {fila(`Asignados en ${i.anio}`, `${i.anual} días`)}{fila('Usados', i.usados ?? -i.movimientos_anio)}{!!i.ajustes && fila('Ajustes de RRHH', conSigno(i.ajustes))}
       </div>
-      <p className="text-xs text-slate-500 md:col-span-3">
-        Parámetros: {s.parametros.vacaciones_dias} días de vacaciones por cada {s.parametros.vacaciones_meses} meses · {s.parametros.incapacidad_dias_anuales} días de licencia por enfermedad por año calendario, no acumulables (a validar con Asesoría Legal).
+      {p && (
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <p className="flex items-center gap-2 text-sm font-semibold text-slate-700"><Clock className="size-4 text-amber-600" />Permisos y tardanzas</p>
+          <p className={`my-2 text-3xl font-semibold ${p.disponibles < 0 ? 'text-rose-700' : 'text-amber-700'}`}>{p.disponibles} <span className="text-base font-normal text-slate-500">horas disponibles</span></p>
+          {fila(`Asignadas en ${p.anio}`, `${p.anual} h`)}{fila('Permisos', `${p.usados_permisos} h`)}
+          {fila(`Tardanzas justificadas (${p.tardanzas_justificadas})`, `${p.usados_tardanzas} h`)}
+          {!!p.tardanzas_descontadas && fila('Tardanzas descontadas del salario', p.tardanzas_descontadas)}
+          {!!p.ajustes && fila('Ajustes de RRHH', `${conSigno(p.ajustes)} h`)}
+        </div>
+      )}
+      <p className="text-xs text-slate-500 md:col-span-2 xl:col-span-4">
+        Parámetros: {s.parametros.vacaciones_dias} días de vacaciones por cada {s.parametros.vacaciones_meses} meses · {s.parametros.incapacidad_dias_anuales} días de licencia por enfermedad
+        y {s.parametros.permisos_horas_anuales} horas de permisos (incluye tardanzas justificadas) por año calendario, no acumulables (a validar con Asesoría Legal).
       </p>
     </div>
   );
@@ -248,6 +259,7 @@ const SALDOS: Record<string, { nombre: string; unidad: string; valor: (s: any) =
   vacaciones: { nombre: 'Vacaciones', unidad: 'días', valor: (s) => s.vacaciones.disponibles },
   compensatorio: { nombre: 'Tiempo compensatorio', unidad: 'horas', valor: (s) => s.compensatorio.disponible },
   incapacidad: { nombre: 'Licencia por enfermedad / incapacidad', unidad: 'días', valor: (s) => s.incapacidad.disponibles },
+  permisos: { nombre: 'Permisos y tardanzas', unidad: 'horas', valor: (s) => s.permisos.disponibles },
 };
 const OPERACIONES = { sumar: 'Sumar', restar: 'Restar', fijar: 'Fijar un valor' } as const;
 
@@ -281,8 +293,8 @@ function FormAjuste({ empleadoId, saldos, alCerrar }: { empleadoId: string; sald
         <Campo etiqueta={d.operacion === 'fijar' ? `Nuevo saldo (${info.unidad})` : `Cantidad (${info.unidad})`}>
           <Entrada type="number" step="0.25" min={d.operacion === 'fijar' ? undefined : '0.25'} required value={d.cantidad} onChange={(e) => setD({ ...d, cantidad: e.target.value })} />
         </Campo>
-        <Campo etiqueta="Fecha" ayuda={d.concepto === 'incapacidad' ? 'Del año en curso: este saldo se reinicia cada 1 de enero.' : undefined}>
-          <Entrada type="date" required value={d.fecha} onChange={(e) => setD({ ...d, fecha: e.target.value })} disabled={d.operacion === 'fijar' && d.concepto === 'incapacidad'} />
+        <Campo etiqueta="Fecha" ayuda={['incapacidad', 'permisos'].includes(d.concepto) ? 'Del año en curso: este saldo se reinicia cada 1 de enero.' : undefined}>
+          <Entrada type="date" required value={d.fecha} onChange={(e) => setD({ ...d, fecha: e.target.value })} disabled={d.operacion === 'fijar' && ['incapacidad', 'permisos'].includes(d.concepto)} />
         </Campo>
       </div>
       <div className="flex items-center justify-between rounded-lg bg-slate-50 px-4 py-3 text-sm">

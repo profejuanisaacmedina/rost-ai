@@ -220,12 +220,13 @@ expediente.delete('/documentos/:did', gestiona, async (c) => {
 
 // ------------------------------------------------------------------ Saldos: ajuste manual (sumar, restar o fijar un valor)
 const r2 = (x: number) => Math.round(x * 100) / 100;
-const NOMBRE_SALDO = { vacaciones: 'vacaciones', compensatorio: 'tiempo compensatorio', incapacidad: 'licencia por enfermedad' } as const;
+const NOMBRE_SALDO = { vacaciones: 'vacaciones', compensatorio: 'tiempo compensatorio', incapacidad: 'licencia por enfermedad', permisos: 'permisos' } as const;
+const ANUALES = ['incapacidad', 'permisos'];   // saldos que se reinician cada 1 de enero
 expediente.post('/:id/saldos', requierePermiso('saldos.ajustar'), async (c) => {
   const u = c.get('usuario');
   const id = c.req.param('id');
   const d = await cuerpo(c, z.object({
-    concepto: z.enum(['vacaciones', 'compensatorio', 'incapacidad']),
+    concepto: z.enum(['vacaciones', 'compensatorio', 'incapacidad', 'permisos']),
     // Sin operación: cantidad con signo (positivo suma, negativo resta), como antes
     operacion: z.enum(['sumar', 'restar', 'fijar']).optional(),
     cantidad: z.number().refine((x) => Number.isFinite(x) && Math.abs(x) <= 10000, 'Cantidad inválida'),
@@ -243,11 +244,11 @@ expediente.post('/:id/saldos', requierePermiso('saldos.ajustar'), async (c) => {
     const hoy = (await una<{ hoy: string }>(tx, 'select current_date::text as hoy'))!.hoy; // la misma fecha con que se calculan los saldos
     if (d.operacion === 'fijar') {
       delta = r2(d.cantidad - antes);
-      // La licencia por enfermedad es del año en curso: el valor fijado vale para este año
-      if (d.concepto === 'incapacidad') fechaMov = hoy;
+      // La licencia por enfermedad y los permisos son del año en curso: el valor fijado vale para este año
+      if (ANUALES.includes(d.concepto)) fechaMov = hoy;
       if (delta === 0) throw error(400, `El saldo de ${NOMBRE_SALDO[d.concepto]} ya es ${antes}.`);
-    } else if (d.concepto === 'incapacidad' && d.fecha.slice(0, 4) !== hoy.slice(0, 4)) {
-      throw error(400, 'La licencia por enfermedad se reinicia cada año: el ajuste debe tener fecha de este año.');
+    } else if (ANUALES.includes(d.concepto) && d.fecha.slice(0, 4) !== hoy.slice(0, 4)) {
+      throw error(400, `El saldo de ${NOMBRE_SALDO[d.concepto]} se reinicia cada año: el ajuste debe tener fecha de este año.`);
     }
     const nota = d.operacion === 'fijar' ? `Saldo fijado en ${d.cantidad} (antes ${antes}). ${d.nota}` : d.nota;
     await tx.query(`insert into saldo_movimientos (empresa_id, empleado_id, concepto, cantidad, fecha, origen, nota, registrado_por)

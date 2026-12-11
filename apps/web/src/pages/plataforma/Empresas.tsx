@@ -188,7 +188,7 @@ function UsuariosEmpresa({ e, alCerrar }: { e: any; alCerrar: () => void }) {
                 <Td><span className="font-medium">{u.nombre}</span><span className="block text-xs text-slate-500">{u.email}</span></Td>
                 <Td>
                   <select value={u.rol} onChange={(ev) => cambiar(u, { rol: ev.target.value })} className="rounded-lg border border-slate-300 px-2 py-1 text-sm">
-                    {['admin', 'rrhh', 'planilla', 'supervisor', 'recepcion', 'empleado'].map((r) => <option key={r} value={r}>{NOMBRE_ROL[r as Rol]}</option>)}
+                    {['admin', 'jefe_rrhh', 'rrhh', 'planilla', 'supervisor', 'recepcion', 'empleado'].map((r) => <option key={r} value={r}>{NOMBRE_ROL[r as Rol]}</option>)}
                   </select>
                 </Td>
                 <Td>
@@ -204,7 +204,7 @@ function UsuariosEmpresa({ e, alCerrar }: { e: any; alCerrar: () => void }) {
         <form onSubmit={crear} className="grid gap-3 rounded-lg bg-slate-50 p-4 sm:grid-cols-[1fr_1fr_160px_auto] sm:items-end">
           <Campo etiqueta="Nombre"><Entrada required value={nuevo.nombre} onChange={(ev) => setNuevo({ ...nuevo, nombre: ev.target.value })} /></Campo>
           <Campo etiqueta="Correo"><Entrada type="email" required value={nuevo.email} onChange={(ev) => setNuevo({ ...nuevo, email: ev.target.value })} /></Campo>
-          <Campo etiqueta="Rol"><Selector value={nuevo.rol} onChange={(ev) => setNuevo({ ...nuevo, rol: ev.target.value })}><option value="admin">Administrador</option><option value="rrhh">Recursos Humanos</option><option value="planilla">Analista de planilla</option></Selector></Campo>
+          <Campo etiqueta="Rol"><Selector value={nuevo.rol} onChange={(ev) => setNuevo({ ...nuevo, rol: ev.target.value })}><option value="admin">Administrador</option><option value="jefe_rrhh">Jefe de Recursos Humanos</option><option value="rrhh">Recursos Humanos</option><option value="planilla">Analista de planilla</option></Selector></Campo>
           <Boton><Plus className="size-4" />Agregar</Boton>
           <div className="sm:col-span-4"><Casilla etiqueta="Enviar la contraseña temporal por correo" checked={nuevo.enviar_correo} onChange={(v) => setNuevo({ ...nuevo, enviar_correo: v })} /></div>
         </form>

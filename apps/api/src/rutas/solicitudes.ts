@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { auditar, empresaDe, filtroAlcance, puede, requiereModulo, requierePermiso, requiereSesion, type Usuario, type Vars } from '../lib/auth.js';
 import { conEmpresa, una, varias, type Tx } from '../lib/db.js';
 import { cuerpo, error, fechaOpc, horaOpc, texto, textoOpc } from '../lib/http.js';
-import { calcularSaldos, disponible } from '../lib/saldos.js';
+import { calcularSaldos, disponible, type ConceptoSaldo } from '../lib/saldos.js';
 import { documentoEsquema, guardarDocumento } from './expediente.js';
 import { avisar, URL_APP, type Mensaje } from '../lib/correo.js';
 
@@ -18,7 +18,7 @@ type Rol = 'jefe' | 'director' | 'rrhh';
 interface Paso { rol: Rol; nombre: string }
 interface Proceso {
   id: string; codigo: string; nombre: string; categoria: string; unidad: 'dias' | 'horas' | 'ninguna'; requiere_evidencia: boolean;
-  saldo_concepto: 'vacaciones' | 'compensatorio' | 'incapacidad' | null; saldo_signo: number | null; flujo: Paso[];
+  saldo_concepto: ConceptoSaldo | null; saldo_signo: number | null; flujo: Paso[];
   tiempo_min_horas: number; tiempo_max_horas: number; activo: boolean;
   limite_cantidad: number | null; limite_periodo: 'anio' | 'mes' | 'evento' | null;
 }
@@ -50,13 +50,13 @@ async function resolverAprobadores(tx: Tx, rol: Rol, procesoId: string, empleado
   if (asignados.length) return asignados.map((x) => x.id);
   const rrhh = await varias<{ id: string; rol: string }>(tx, `
     select u.id, u.rol from usuarios u, empleados e
-     where e.id = $1 and u.activo and u.rol in ('rrhh', 'admin') and coalesce(u.empleado_id::text, '') <> $1::text
+     where e.id = $1 and u.activo and u.rol in ('rrhh', 'jefe_rrhh', 'admin') and coalesce(u.empleado_id::text, '') <> $1::text
        and (not exists (select 1 from usuario_alcances a where a.usuario_id = u.id)
             or exists (select 1 from usuario_alcances a where a.usuario_id = u.id and (a.dependencia_id = e.dependencia_id or a.unidad_id = e.unidad_id)))`,
     [empleadoId]);
-  // Preferir RRHH; los administradores atienden solo si no hay nadie de RRHH
-  const soloRrhh = rrhh.filter((x) => x.rol === 'rrhh');
-  return (soloRrhh.length ? soloRrhh : rrhh).map((x) => x.id);
+  // Preferir a los analistas de RRHH; luego al jefe de RRHH; los administradores atienden solo si no hay nadie de RRHH
+  const analistas = rrhh.filter((x) => x.rol === 'rrhh'), jefes = rrhh.filter((x) => x.rol === 'jefe_rrhh');
+  return (analistas.length ? analistas : jefes.length ? jefes : rrhh).map((x) => x.id);
 }
 
 /**
@@ -175,8 +175,9 @@ solicitudes.post('/', requierePermiso('portal'), async (c) => {
         if (pedido > libre) throw error(400, `Superas el límite de ${limite} ${unidad} por ${p.limite_periodo === 'anio' ? 'año' : 'mes'}: te quedan ${Math.max(0, libre)} ${unidad}.`);
       }
     }
-    // Vacaciones y uso de compensatorio no pueden pasar del saldo (incluye lo que ya está pendiente)
-    if (p.saldo_signo === -1 && p.saldo_concepto !== 'incapacidad' && d.cantidad) {
+    // Vacaciones, permisos y uso de compensatorio no pueden pasar del saldo (incluye lo que ya está pendiente).
+    // Las tardanzas sí se pueden justificar sin saldo: RRHH decide si las aplica al saldo o las descuenta.
+    if (p.saldo_signo === -1 && p.saldo_concepto !== 'incapacidad' && p.codigo !== 'tardanza' && d.cantidad) {
       const saldos = await calcularSaldos(tx, u.empresa_id!, yo);
       const pend = await una<{ n: number }>(tx, `select coalesce(sum(s.cantidad), 0)::float as n from solicitudes s join procesos pr on pr.id = s.proceso_id
         where s.empleado_id = $1 and s.estado = 'pendiente' and pr.saldo_concepto = $2 and pr.saldo_signo = -1`, [yo, p.saldo_concepto]);
@@ -270,19 +271,21 @@ solicitudes.get('/:id', async (c) => {
     const saldos = fila!.saldo_concepto ? await calcularSaldos(tx, u.empresa_id!, s.empleado_id) : null;
     const esVacaciones = fila!.saldo_concepto === 'vacaciones' && fila!.saldo_signo === -1;
     const resolucion = esVacaciones ? await una(tx, `select r.numero, r.fecha, r.documento_id, r.validado, us.nombre as validado_por,
-           f.codigo as firma_codigo, f.tipo as firma_tipo
-      from resoluciones r left join usuarios us on us.id = r.validado_por
+           f.codigo as firma_codigo, f.tipo as firma_tipo, r.estado, r.preparado, pr.nombre as preparado_por
+      from resoluciones r left join usuarios us on us.id = r.validado_por left join usuarios pr on pr.id = r.preparado_por
       left join firmas_documento f on f.documento_id = r.documento_id and f.anulado is null where r.solicitud_id = $1`, [s.id]) : null;
     // Nadie emite documentos de su propia solicitud, salvo que no haya en la empresa otra persona que pueda hacerlo
     const propia = s.empleado_id === u.empleado_id;
     const otroPuede = async (roles: string[]) => !!(await una(tx, `select 1 from usuarios where empresa_id = app_empresa() and activo and id <> $1
       and rol = any($2) and empleado_id is distinct from $3 limit 1`, [u.id, roles, s.empleado_id]));
     const vigente = !['rechazada', 'anulada'].includes(String(fila!.estado));
-    const puedoResolucion = esVacaciones && puede(u, 'empleados.gestionar') && (!propia || !(await otroPuede(['admin', 'rrhh'])));
+    const puedoResolucion = esVacaciones && puede(u, 'empleados.gestionar') && (!propia || !(await otroPuede(['admin', 'jefe_rrhh', 'rrhh'])));
     const puedoDocumento = fila!.categoria === 'documento' && vigente && puede(u, 'documentos.gestionar') && u.modulos.includes('documentos')
-      && (!propia || !(await otroPuede(['admin', 'rrhh', 'planilla'])));
+      && (!propia || !(await otroPuede(['admin', 'jefe_rrhh', 'rrhh', 'planilla'])));
+    // Quien no la gestiona (el empleado) solo ve la resolución ya emitida: no la que está por firmar
+    const resolucionVisible = resolucion && (puedoResolucion || resolucion.documento_id) ? resolucion : null;
     return {
-      resolucion, puedo_resolucion: puedoResolucion,
+      resolucion: resolucionVisible, puedo_resolucion: puedoResolucion, puedo_firmar: puede(u, 'documentos.firmar'),
       puedo_documento: puedoDocumento, modelo_categoria: fila!.proceso_codigo === 'cert_horario' ? 'horario' : 'certificacion',
       ...fila, eventos, documentos, aprobadores: aprobadores.map((a) => a.nombre),
       puedo_decidir: s.estado === 'pendiente' && s.aprobadores.includes(u.id),
@@ -366,7 +369,7 @@ const procesoEsquema = z.object({
   categoria: z.enum(['incidencia', 'documento', 'otro']),
   unidad: z.enum(['dias', 'horas', 'ninguna']),
   requiere_evidencia: z.boolean(),
-  saldo_concepto: z.enum(['vacaciones', 'compensatorio', 'incapacidad']).nullish().transform((v) => v ?? null),
+  saldo_concepto: z.enum(['vacaciones', 'compensatorio', 'incapacidad', 'permisos']).nullish().transform((v) => v ?? null),
   saldo_signo: z.union([z.literal(1), z.literal(-1)]).nullish().transform((v) => v ?? null),
   flujo: z.array(pasoEsquema).min(1, 'El flujo necesita al menos un paso').max(8),
   tiempo_min_horas: z.number().int().min(0).max(2000),
@@ -396,14 +399,14 @@ solicitudes.get('/config/procesos', gestionaProcesos, async (c) => {
 
 solicitudes.get('/config/analistas', gestionaProcesos, async (c) => {
   return c.json(await conEmpresa(empresaDe(c.get('usuario')), (tx) => varias(tx,
-    "select id, nombre, rol from usuarios where activo and rol in ('rrhh', 'admin') order by nombre")));
+    "select id, nombre, rol from usuarios where activo and rol in ('rrhh', 'jefe_rrhh', 'admin') order by nombre")));
 });
 
 async function guardarAnalistas(tx: Tx, procesoId: string, analistas: string[]) {
   await tx.query('delete from proceso_analistas where proceso_id = $1', [procesoId]);
   for (const a of analistas) {
     await tx.query(`insert into proceso_analistas (empresa_id, proceso_id, usuario_id)
-      select app_empresa(), $1, id from usuarios where id = $2 and rol in ('rrhh', 'admin') on conflict do nothing`, [procesoId, a]);
+      select app_empresa(), $1, id from usuarios where id = $2 and rol in ('rrhh', 'jefe_rrhh', 'admin') on conflict do nothing`, [procesoId, a]);
   }
 }
 

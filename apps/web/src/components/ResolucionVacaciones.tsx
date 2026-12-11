@@ -1,6 +1,6 @@
 // Resolución de vacaciones: el analista de RRHH revisa los datos, ve el borrador en PDF (una página legal) y la valida.
 // El empleado recibe solo el PDF.
-import { Download, FileCheck2, FileText } from 'lucide-react';
+import { Download, FileCheck2, FileText, Send } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { abrirDocumento, api, descargar, ErrorApi } from '../lib/api';
 import { fechaHora } from '../lib/formato';
@@ -14,6 +14,8 @@ type Campos = Record<string, any>;
 export function TarjetaResolucion({ solicitudId, resolucion, puedo, alCambiar }: {
   solicitudId: string; resolucion: any | null; puedo: boolean; alCambiar: () => void;
 }) {
+  const { puede } = useSesion();
+  const puedoFirmar = puede('documentos.firmar');
   const [abierto, setAbierto] = useState(false);
   if (!resolucion && !puedo) return null;
   return (
@@ -23,7 +25,11 @@ export function TarjetaResolucion({ solicitudId, resolucion, puedo, alCambiar }:
           <FileCheck2 className="mt-0.5 size-5 text-blue-700" />
           <div>
             <p className="font-medium text-slate-900">Resolución de vacaciones</p>
-            {resolucion ? (
+            {resolucion?.estado === 'por_firmar' && puedo ? (
+              <p className="text-sm text-amber-800">
+                No.{resolucion.numero} · <b>por firmar</b>: la preparó {resolucion.preparado_por ?? '—'} el {fechaHora(resolucion.preparado)} y espera la firma del Jefe de Recursos Humanos.
+              </p>
+            ) : resolucion?.documento_id ? (
               <p className="text-sm text-slate-600">
                 No.{resolucion.numero} · validada por {resolucion.validado_por ?? '—'} el {fechaHora(resolucion.validado)}
                 <DistintivoFirma codigo={resolucion.firma_codigo} tipo={resolucion.firma_tipo} />
@@ -35,7 +41,11 @@ export function TarjetaResolucion({ solicitudId, resolucion, puedo, alCambiar }:
           {resolucion?.documento_id && (
             <Boton tam="sm" variante="secundario" onClick={() => abrirDocumento(resolucion.documento_id)}><FileText className="size-4" />Ver resolución</Boton>
           )}
-          {puedo && <Boton tam="sm" onClick={() => setAbierto(true)}>{resolucion ? 'Corregir' : 'Generar resolución'}</Boton>}
+          {puedo && (
+            <Boton tam="sm" onClick={() => setAbierto(true)}>
+              {resolucion?.estado === 'por_firmar' ? (puedoFirmar ? 'Revisar y firmar' : 'Revisar') : resolucion ? 'Corregir' : 'Generar resolución'}
+            </Boton>
+          )}
         </div>
       </div>
       {abierto && <FormResolucion solicitudId={solicitudId} alCerrar={(ok) => { setAbierto(false); if (ok) alCambiar(); }} />}
@@ -48,7 +58,7 @@ function FormResolucion({ solicitudId, alCerrar }: { solicitudId: string; alCerr
   const [info, setInfo] = useState<any>(null);
   const [c, setC] = useState<Campos | null>(null);
   const [error, setError] = useState('');
-  const [enviando, setEnviando] = useState<'' | 'borrador' | 'pdf' | 'validar'>('');
+  const [enviando, setEnviando] = useState<'' | 'borrador' | 'pdf' | 'validar' | 'firma'>('');
   useEffect(() => {
     api.get(`/resoluciones/solicitud/${solicitudId}`).then((x) => { setInfo(x); setC(x.campos); }).catch((e) => setError(e.message));
   }, [solicitudId]);
@@ -74,6 +84,12 @@ function FormResolucion({ solicitudId, alCerrar }: { solicitudId: string; alCerr
       if (pestana) pestana.location.href = url; else window.location.href = url;
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch (e) { pestana?.close(); setError((e as Error).message); } finally { setEnviando(''); }
+  }
+  async function enviarFirma() {
+    if (!confirm(`¿Enviar la resolución No.${c!.numero} a firma del Jefe de Recursos Humanos?`)) return;
+    setEnviando('firma'); setError('');
+    try { await api.post(`/resoluciones/solicitud/${solicitudId}/enviar-firma`, datos()); alCerrar(true); }
+    catch (e) { setError((e as Error).message); } finally { setEnviando(''); }
   }
   async function validar() {
     if (!confirm(`¿Validar la resolución No.${c!.numero}? Quedará adjunta a la solicitud y en el expediente del empleado.`)) return;
@@ -121,9 +137,12 @@ function FormResolucion({ solicitudId, alCerrar }: { solicitudId: string; alCerr
             <Campo etiqueta="Copias (una por línea)" className="sm:col-span-2"><AreaTexto rows={3} value={c.copias ?? ''} onChange={set('copias')} /></Campo>
             <Campo etiqueta="Iniciales"><Entrada value={c.iniciales ?? ''} onChange={set('iniciales')} placeholder="JS/ if" /></Campo>
           </div>
-          <SelectorFirma valor={(c.firma ?? 'ninguna') as ModoFirma}
-            onChange={(m) => setC({ ...c, firma: m, firmante_nombre: m !== 'ninguna' && !c.firmante_nombre ? yo?.nombre ?? '' : c.firmante_nombre })} />
-          {c.firma && c.firma !== 'ninguna' && c.firmante_nombre && yo?.nombre && !c.firmante_nombre.toLowerCase().includes(yo.nombre.toLowerCase().split(' ')[0]) && (
+          {info.existente?.estado === 'por_firmar' && (
+            <Aviso tipo="info">La preparó <b>{info.existente.preparado_por ?? '—'}</b> y espera la firma del Jefe de Recursos Humanos.{info.puedo_firmar ? ' Revísala y valídala para firmarla.' : ''}</Aviso>
+          )}
+          <SelectorFirma valor={(c.firma ?? 'ninguna') as ModoFirma} otroFirma
+            onChange={(m) => setC({ ...c, firma: m, firmante_nombre: m !== 'ninguna' && !c.firmante_nombre && info.puedo_firmar ? yo?.nombre ?? '' : c.firmante_nombre })} />
+          {info.puedo_firmar && c.firma && c.firma !== 'ninguna' && c.firmante_nombre && yo?.nombre && !c.firmante_nombre.toLowerCase().includes(yo.nombre.toLowerCase().split(' ')[0]) && (
             <Aviso>La resolución dice que la firma <b>{c.firmante_nombre}</b>, pero la firmarás tú (<b>{yo.nombre}</b>). Si debe firmarla otra persona, que entre con su cuenta y la valide ella.</Aviso>
           )}
           <p className="text-xs text-slate-500">La firma, el cargo, el fundamento y las copias se recuerdan para la próxima resolución.</p>
@@ -131,7 +150,9 @@ function FormResolucion({ solicitudId, alCerrar }: { solicitudId: string; alCerr
           <div className="flex flex-wrap gap-2">
             <Boton variante="secundario" cargando={enviando === 'pdf'} disabled={!!enviando} onClick={borradorPdf}><FileText className="size-4" />Ver borrador (PDF)</Boton>
             <Boton variante="secundario" cargando={enviando === 'borrador'} disabled={!!enviando} onClick={borrador}><Download className="size-4" />Borrador en Word</Boton>
-            <Boton cargando={enviando === 'validar'} disabled={!!enviando} onClick={validar}><FileCheck2 className="size-4" />Validar resolución</Boton>
+            {!info.puedo_firmar && c.firma && c.firma !== 'ninguna'
+              ? <Boton cargando={enviando === 'firma'} disabled={!!enviando} onClick={enviarFirma}><Send className="size-4" />Enviar a firma</Boton>
+              : <Boton cargando={enviando === 'validar'} disabled={!!enviando} onClick={validar}><FileCheck2 className="size-4" />{c.firma && c.firma !== 'ninguna' ? 'Firmar y validar' : 'Validar resolución'}</Boton>}
           </div>
         </div>
       )}

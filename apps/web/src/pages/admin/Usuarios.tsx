@@ -7,6 +7,7 @@ import { NOMBRE_ROL, useSesion, type Rol } from '../../lib/sesion';
 
 const DESCRIPCION_ROL: Record<string, string> = {
   admin: 'Todo en la empresa, incluidos usuarios y auditoría.',
+  jefe_rrhh: 'Lo mismo que Recursos Humanos y, además, firma las resoluciones y certificaciones (firma manuscrita o digital con QR).',
   rrhh: 'Empleados, rostros, estructura, marcaciones y modelos de documentos (sin ver salarios).',
   planilla: 'Salarios, descuentos, planillas, ACH, cheques y contratos; además, su portal de empleado.',
   supervisor: 'Consulta a su equipo (o a las dependencias asignadas) y sus marcaciones.',
@@ -97,7 +98,7 @@ function FormUsuario({ u, alCerrar }: { u: any; alCerrar: (r: null | { clave?: {
           <Campo etiqueta="Correo"><Entrada type="email" required value={d.email} onChange={(e) => setD({ ...d, email: e.target.value })} /></Campo>
           <Campo etiqueta="Rol" ayuda={DESCRIPCION_ROL[d.rol]}>
             <Selector value={d.rol} onChange={(e) => setD({ ...d, rol: e.target.value })}>
-              {['admin', 'rrhh', 'planilla', 'supervisor', 'recepcion', 'empleado'].map((r) => <option key={r} value={r}>{NOMBRE_ROL[r as Rol]}</option>)}
+              {['admin', 'jefe_rrhh', 'rrhh', 'planilla', 'supervisor', 'recepcion', 'empleado'].map((r) => <option key={r} value={r}>{NOMBRE_ROL[r as Rol]}</option>)}
             </Selector>
           </Campo>
           <Campo etiqueta="Empleado vinculado" ayuda="Cualquier rol, también el administrador, puede ser empleado: vincúlalo para que marque asistencia, haga solicitudes y vea sus pagos en «Mi espacio». Necesario para supervisar a su equipo.">

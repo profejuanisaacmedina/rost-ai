@@ -230,7 +230,7 @@ documentos.post('/plantillas/:id/generar', async (c) => {
         where s.id = $1 and s.empleado_id = $2 and p.categoria = 'documento' and s.estado not in ('rechazada', 'anulada')`, [d.solicitud_id, d.empleado_id]);
       if (!sol) throw error(400, 'La solicitud no es de un documento o ya no está vigente.');
     }
-    const firma = await prepararFirma(tx, u.id, d.firma);
+    const firma = await prepararFirma(tx, u, d.firma);
     const hoy = (await una<{ hoy: string }>(tx, 'select current_date::text as hoy'))!.hoy;
     const cargoFirmante = d.extras.firma_cargo || null;
     const verificacion = firma ? textoVerificacion({ firmante: u.nombre, cargo: cargoFirmante, fecha: hoy, codigo: firma.codigo }) : '';

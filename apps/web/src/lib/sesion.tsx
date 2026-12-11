@@ -1,11 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { api } from './api';
 
-export type Rol = 'superadmin' | 'admin' | 'rrhh' | 'planilla' | 'supervisor' | 'recepcion' | 'empleado';
+export type Rol = 'superadmin' | 'admin' | 'jefe_rrhh' | 'rrhh' | 'planilla' | 'supervisor' | 'recepcion' | 'empleado';
 export type Permiso = 'plataforma' | 'usuarios.gestionar' | 'empresa.config' | 'estructura.gestionar' | 'empleados.ver'
   | 'empleados.gestionar' | 'rostros.gestionar' | 'marcaciones.ver' | 'marcaciones.manual' | 'auditoria.ver' | 'portal'
   | 'salud.ver' | 'procesos.gestionar' | 'solicitudes.ver' | 'saldos.ajustar' | 'ia.consultar' | 'chat.atender' | 'visitas.registrar' | 'evaluaciones.ver'
-  | 'planilla.ver' | 'planilla.gestionar' | 'planilla.aprobar' | 'documentos.gestionar' | 'visitas.administrar' | 'desempeno.gestionar' | 'desempeno.evaluar';
+  | 'planilla.ver' | 'planilla.gestionar' | 'planilla.aprobar' | 'documentos.gestionar' | 'documentos.firmar' | 'visitas.administrar' | 'desempeno.gestionar' | 'desempeno.evaluar';
 
 export interface Yo {
   id: string;
@@ -57,5 +57,5 @@ export function SesionProvider({ children }: { children: ReactNode }) {
 export const useSesion = () => useContext(SesionCtx);
 
 export const NOMBRE_ROL: Record<Rol, string> = {
-  superadmin: 'Superadministrador', admin: 'Administrador', rrhh: 'Recursos Humanos', planilla: 'Analista de planilla', supervisor: 'Supervisor', recepcion: 'Recepción', empleado: 'Empleado',
+  superadmin: 'Superadministrador', admin: 'Administrador', jefe_rrhh: 'Jefe de Recursos Humanos', rrhh: 'Recursos Humanos', planilla: 'Analista de planilla', supervisor: 'Supervisor', recepcion: 'Recepción', empleado: 'Empleado',
 };

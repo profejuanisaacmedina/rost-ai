@@ -317,7 +317,7 @@ plataforma.get('/empresas/:id/usuarios', async (c) => c.json(await comoSistema((
 
 plataforma.post('/empresas/:id/usuarios', async (c) => {
   const u = c.get('usuario');
-  const d = await cuerpo(c, superEsquema.extend({ rol: z.enum(['admin', 'rrhh', 'planilla']).default('admin') }));
+  const d = await cuerpo(c, superEsquema.extend({ rol: z.enum(['admin', 'jefe_rrhh', 'rrhh', 'planilla']).default('admin') }));
   const clave = claveTemporal();
   const r = await comoSistema(async (tx) => {
     const emp = await una<{ nombre: string }>(tx, 'select nombre from empresas where id = $1', [c.req.param('id')]);
@@ -335,7 +335,7 @@ plataforma.post('/empresas/:id/usuarios', async (c) => {
 /** Activar o desactivar y cambiar el rol de un usuario de empresa. */
 plataforma.put('/usuarios-empresa/:id', async (c) => {
   const u = c.get('usuario');
-  const d = await cuerpo(c, z.object({ activo: z.boolean(), rol: z.enum(['admin', 'rrhh', 'planilla', 'supervisor', 'recepcion', 'empleado']) }));
+  const d = await cuerpo(c, z.object({ activo: z.boolean(), rol: z.enum(['admin', 'jefe_rrhh', 'rrhh', 'planilla', 'supervisor', 'recepcion', 'empleado']) }));
   await comoSistema(async (tx) => {
     const r = await tx.query('update usuarios set activo = $2, rol = $3 where id = $1 and empresa_id is not null', [c.req.param('id'), d.activo, d.rol]);
     if (!r.rowCount) throw error(404, 'Usuario no encontrado.');

@@ -12,6 +12,7 @@ import { URL_APP } from './correo.js';
 import { una, type Tx } from './db.js';
 import { fechaTexto } from './letras.js';
 import { error } from './http.js';
+import { puede, type Usuario } from './auth.js';
 
 export const modoFirma = z.enum(['ninguna', 'imagen', 'digital']).default('ninguna');
 export type ModoFirma = z.infer<typeof modoFirma>;
@@ -183,9 +184,10 @@ export async function anularFirmas(tx: Tx, documentoId: string, motivo: string) 
  * Prepara la firma para un documento: valida el modo y trae la imagen del firmante.
  * En "imagen" la firma manuscrita es obligatoria; en "digital" se incluye si el usuario la tiene.
  */
-export async function prepararFirma(tx: Tx, usuarioId: string, modo: ModoFirma | undefined): Promise<{ imagen: Buffer | null; codigo: string } | null> {
+export async function prepararFirma(tx: Tx, u: Usuario, modo: ModoFirma | undefined): Promise<{ imagen: Buffer | null; codigo: string } | null> {
   if (!modo || modo === 'ninguna') return null;
-  const imagen = await firmaDeUsuario(tx, usuarioId);
+  if (!puede(u, 'documentos.firmar')) throw error(403, 'Solo el Jefe de Recursos Humanos (o un administrador) puede firmar documentos.');
+  const imagen = await firmaDeUsuario(tx, u.id);
   if (modo === 'imagen' && !imagen) throw error(400, 'Para firmar con tu firma manuscrita, primero súbela en Mi perfil → Mi firma.');
   return { imagen, codigo: nuevoCodigo() };
 }

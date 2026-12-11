@@ -59,7 +59,7 @@ async function contextoEmpleado(tx: Tx, empresaId: string, empleadoId: string, u
   return {
     empresa: String(e?.empresa ?? 'la empresa'),
     texto: `<hoy>${a.fecha} ${a.hora.slice(0, 5)}</hoy>
-<empleado>${JSON.stringify({ ...e, saldos: { vacaciones: saldos.vacaciones, compensatorio: saldos.compensatorio, incapacidad: saldos.incapacidad }, solicitudes_recientes: solicitudes, marcaciones_14_dias: marcaciones })}</empleado>
+<empleado>${JSON.stringify({ ...e, saldos: { vacaciones: saldos.vacaciones, compensatorio: saldos.compensatorio, incapacidad: saldos.incapacidad, permisos_y_tardanzas: saldos.permisos }, solicitudes_recientes: solicitudes, marcaciones_14_dias: marcaciones })}</empleado>
 <procesos>${JSON.stringify(procesos)}</procesos>
 <feriados>${JSON.stringify(feriados)}</feriados>
 ${textoPoliticas(politicas)}`,

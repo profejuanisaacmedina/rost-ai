@@ -6,7 +6,7 @@ import { config } from './config.js';
 import { comoSistema, pool, una, type Tx } from './db.js';
 import { sha256, tokenAleatorio } from './cifrado.js';
 
-export type Rol = 'superadmin' | 'admin' | 'rrhh' | 'planilla' | 'supervisor' | 'recepcion' | 'empleado';
+export type Rol = 'superadmin' | 'admin' | 'jefe_rrhh' | 'rrhh' | 'planilla' | 'supervisor' | 'recepcion' | 'empleado';
 
 export type Permiso =
   | 'plataforma'            // empresas y API keys de IA (superadministrador)
@@ -31,6 +31,7 @@ export type Permiso =
   | 'planilla.gestionar'    // datos de pago, catálogos, calcular planillas
   | 'planilla.aprobar'      // aprobar, pagar, generar ACH y cheques
   | 'documentos.gestionar'  // modelos de documentos y generarlos para los empleados
+  | 'documentos.firmar'     // firmar resoluciones y certificaciones (firma manuscrita o digital con QR)
   | 'visitas.administrar'   // panel, exportación, eliminación y configuración de visitas
   | 'desempeno.gestionar'   // evaluación del desempeño: plantillas, períodos y evaluar a cualquiera
   | 'desempeno.evaluar'     // evaluar al propio equipo (jefes)
@@ -41,7 +42,11 @@ const PERMISOS: Record<Rol, Permiso[]> = {
   admin: ['usuarios.gestionar', 'empresa.config', 'estructura.gestionar', 'empleados.ver', 'empleados.gestionar',
     'rostros.gestionar', 'marcaciones.ver', 'marcaciones.manual', 'auditoria.ver', 'salud.ver', 'procesos.gestionar',
     'solicitudes.ver', 'saldos.ajustar', 'ia.consultar', 'chat.atender', 'visitas.registrar', 'evaluaciones.ver',
-    'planilla.ver', 'planilla.gestionar', 'planilla.aprobar', 'documentos.gestionar', 'visitas.administrar', 'desempeno.gestionar', 'portal'],
+    'planilla.ver', 'planilla.gestionar', 'planilla.aprobar', 'documentos.gestionar', 'documentos.firmar', 'visitas.administrar', 'desempeno.gestionar', 'portal'],
+  // Jefe de Recursos Humanos: lo mismo que RRHH y, además, es quien firma los documentos
+  jefe_rrhh: ['estructura.gestionar', 'empleados.ver', 'empleados.gestionar', 'rostros.gestionar', 'marcaciones.ver',
+    'marcaciones.manual', 'auditoria.ver', 'salud.ver', 'procesos.gestionar', 'solicitudes.ver', 'saldos.ajustar', 'ia.consultar', 'chat.atender',
+    'visitas.registrar', 'evaluaciones.ver', 'documentos.gestionar', 'documentos.firmar', 'visitas.administrar', 'desempeno.gestionar', 'portal'],
   rrhh: ['estructura.gestionar', 'empleados.ver', 'empleados.gestionar', 'rostros.gestionar', 'marcaciones.ver',
     'marcaciones.manual', 'salud.ver', 'procesos.gestionar', 'solicitudes.ver', 'saldos.ajustar', 'ia.consultar', 'chat.atender',
     'visitas.registrar', 'evaluaciones.ver', 'documentos.gestionar', 'visitas.administrar', 'desempeno.gestionar', 'portal'],

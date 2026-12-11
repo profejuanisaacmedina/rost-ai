@@ -9,7 +9,7 @@ import { correoClaveTemporal, enviarCorreo } from '../lib/correo.js';
 export const usuarios = new Hono<Vars>();
 usuarios.use('*', requiereSesion, requierePermiso('usuarios.gestionar'));
 
-const ROLES = ['admin', 'rrhh', 'planilla', 'supervisor', 'recepcion', 'empleado'] as const;
+const ROLES = ['admin', 'jefe_rrhh', 'rrhh', 'planilla', 'supervisor', 'recepcion', 'empleado'] as const;
 
 usuarios.get('/', async (c) => {
   return c.json(await conEmpresa(empresaDe(c.get('usuario')), (tx) => varias(tx, `
