@@ -41,12 +41,14 @@ export default function Agenda() {
     return m;
   }, [datos, desde, hasta]);
   const hoy = hoyISO();
+  // Desde el calendario solo se justifica lo de los últimos 3 días; lo anterior, con «Nueva solicitud»
+  const limiteJustificar = sumarDias(hoy, -3);
   const mover = (n: number) => setRef(vista === 'semana' ? sumarDias(ref, 7 * n) : `${sumarDias(`${ref.slice(0, 7)}-15`, 30 * n).slice(0, 7)}-01`);
   const pendientes = (datos?.incidencias ?? []).filter((i) => !i.solicitud).length;
 
   return (
     <>
-      <Encabezado titulo="Mi agenda" descripcion="Tus marcaciones, tardanzas, ausencias y solicitudes. Justifica desde el mismo día."
+      <Encabezado titulo="Mi agenda" descripcion="Tus marcaciones, tardanzas, ausencias y solicitudes. Desde el calendario justificas hasta 3 días atrás; lo anterior, con «Nueva solicitud»."
         acciones={<Boton onClick={() => setJustificar({})}><Plus className="size-4" />Nueva solicitud</Boton>} />
       {pendientes > 0 && <p className="mb-3 text-sm text-amber-700">Tienes {pendientes} {pendientes === 1 ? 'incidencia' : 'incidencias'} sin justificar en este periodo.</p>}
       <Tarjeta
@@ -89,8 +91,10 @@ export default function Agenda() {
                     {inc && !inc.solicitud && (
                       <div className="space-y-0.5">
                         <Insignia color="rojo">{inc.tipo === 'tardanza' ? `Tardanza ${inc.minutos} min` : 'Ausencia'}</Insignia>
-                        <button className="block text-[11px] font-medium text-blue-700 hover:underline"
-                          onClick={() => setJustificar({ codigo: inc.tipo === 'tardanza' ? 'tardanza' : 'ausencia', fecha: d })}>Justificar</button>
+                        {d >= limiteJustificar
+                          ? <button className="block text-[11px] font-medium text-blue-700 hover:underline"
+                              onClick={() => setJustificar({ codigo: inc.tipo === 'tardanza' ? 'tardanza' : 'ausencia', fecha: d })}>Justificar</button>
+                          : <p className="text-[10px] leading-tight text-slate-500" title="Desde el calendario solo se justifica hasta 3 días atrás. Usa «Nueva solicitud».">Más de 3 días: usa «Nueva solicitud»</p>}
                       </div>
                     )}
                   </div>

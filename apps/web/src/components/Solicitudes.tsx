@@ -99,11 +99,12 @@ export function Adjuntos({ archivos, onChange }: { archivos: { nombre: string; a
 }
 
 /** Días laborables (lunes a viernes, sin feriados) entre dos fechas, incluidas. */
-function diasHabiles(a: string, b: string, feriados: Set<string>) {
+/** Días del rango. Las vacaciones cuentan días calendario (incluye sábados, domingos y feriados); lo demás, solo hábiles. */
+function diasHabiles(a: string, b: string, feriados: Set<string>, calendario = false) {
   let n = 0;
   for (let d = new Date(`${a}T12:00:00`); d <= new Date(`${b}T12:00:00`); d.setDate(d.getDate() + 1)) {
     const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    if (d.getDay() % 6 !== 0 && !feriados.has(iso)) n++;
+    if (calendario || (d.getDay() % 6 !== 0 && !feriados.has(iso))) n++;
   }
   return n;
 }
@@ -134,10 +135,10 @@ export function NuevaSolicitud({ preset, alCerrar }: { preset?: { codigo?: strin
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const p = useMemo(() => procesos?.find((x) => x.id === d.proceso_id), [procesos, d.proceso_id]);
-  // Cantidad sugerida: días hábiles del rango o horas entre las dos horas
+  // Cantidad sugerida: días del rango (calendario en vacaciones, hábiles en lo demás) o horas entre las dos horas
   useEffect(() => {
     if (!p) return;
-    if (p.unidad === 'dias' && d.fecha_inicio) setD((x) => ({ ...x, cantidad: String(diasHabiles(x.fecha_inicio, x.fecha_fin || x.fecha_inicio, feriados)) }));
+    if (p.unidad === 'dias' && d.fecha_inicio) setD((x) => ({ ...x, cantidad: String(diasHabiles(x.fecha_inicio, x.fecha_fin || x.fecha_inicio, feriados, p.saldo_concepto === 'vacaciones')) }));
     if (p.unidad === 'horas' && d.hora_inicio && d.hora_fin) setD((x) => ({ ...x, cantidad: String(horasEntre(x.hora_inicio, x.hora_fin)) }));
   }, [p, d.fecha_inicio, d.fecha_fin, d.hora_inicio, d.hora_fin, feriados]);
 
@@ -193,7 +194,7 @@ export function NuevaSolicitud({ preset, alCerrar }: { preset?: { codigo?: strin
               </>}
               {p.unidad !== 'ninguna' && (
                 <Campo etiqueta={`Cantidad de ${p.unidad === 'dias' ? 'días' : 'horas'}`} ayuda="Se calcula sola; ajústala si hace falta.">
-                  <Entrada type="number" step="0.25" min="0" value={d.cantidad} onChange={(e) => setD({ ...d, cantidad: e.target.value })} />
+                  <Entrada type="number" step="0.01" min="0" value={d.cantidad} onChange={(e) => setD({ ...d, cantidad: e.target.value })} />
                 </Campo>
               )}
             </div>
